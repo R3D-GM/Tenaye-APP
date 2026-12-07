@@ -1,0 +1,25 @@
+# Runtime dependencies for Python 3.13
+fastapi==0.165.2
+uvicorn[standard]==0.56.0
+python-multipart==0.0.34
+
+# Data validation and settings
+pydantic==2.14.4
+pydantic-settings==2.16.4
+email-validator==2.4.0
+python-dotenv==1.2.4
+
+# Database
+sqlalchemy==2.1.10
+alembic==1.20.1
+psycopg[binary]==3.3.9
+
+# Authentication and security
+PyJWT==2.15.1
+pwdlib[argon2]==0.4.2
+
+# HTTP client for OCR and LLM APIs
+httpx==0.29.0
+
+# Image processing
+Pillow==13.0.0

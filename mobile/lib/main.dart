@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'theme/app_theme.dart';
-import 'screens/auth/login_screen.dart';
+import 'screens/splash_screen.dart';
 
 void main() {
   runApp(const TenayeApp());
@@ -15,7 +15,7 @@ class TenayeApp extends StatelessWidget {
       title: 'Tenaye — Health Records Wallet',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
-      home: const LoginScreen(),
+      home: const SplashScreen(),
     );
   }
 }

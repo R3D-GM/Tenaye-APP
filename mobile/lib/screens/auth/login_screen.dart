@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_logo.dart';
 import '../main_layout.dart';
 import 'register_screen.dart';
+import 'forgot_password_screen.dart';
 
 class LoginScreen extends StatelessWidget {
   const LoginScreen({super.key});
@@ -15,9 +17,8 @@ class LoginScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const SizedBox(height: 40),
-              // Logo or Icon
-              const Icon(Icons.health_and_safety, size: 64, color: AppColors.accent),
+              const SizedBox(height: 20),
+              const Center(child: AppLogo(size: 72)),
               const SizedBox(height: 20),
               const Text(
                 'Welcome Back',
@@ -35,8 +36,6 @@ class LoginScreen extends StatelessWidget {
                 style: TextStyle(fontSize: 14, color: AppColors.textSecondary),
               ),
               const SizedBox(height: 40),
-
-              // Email Field
               TextField(
                 decoration: InputDecoration(
                   labelText: 'Email',
@@ -46,8 +45,6 @@ class LoginScreen extends StatelessWidget {
                 keyboardType: TextInputType.emailAddress,
               ),
               const SizedBox(height: 16),
-
-              // Password Field
               TextField(
                 decoration: InputDecoration(
                   labelText: 'Password',
@@ -57,20 +54,21 @@ class LoginScreen extends StatelessWidget {
                 obscureText: true,
               ),
               const SizedBox(height: 8),
-              
               Align(
                 alignment: Alignment.centerRight,
                 child: TextButton(
-                  onPressed: () {},
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (context) => const ForgotPasswordScreen()),
+                    );
+                  },
                   child: const Text('Forgot Password?', style: TextStyle(color: AppColors.accent)),
                 ),
               ),
               const SizedBox(height: 24),
-
-              // Login Button
               ElevatedButton(
                 onPressed: () {
-                  // TODO: Wire to backend later
                   Navigator.pushReplacement(
                     context,
                     MaterialPageRoute(builder: (context) => const MainLayoutWrapper()),
@@ -85,8 +83,6 @@ class LoginScreen extends StatelessWidget {
                 child: const Text('Sign In', style: TextStyle(fontSize: 16)),
               ),
               const SizedBox(height: 20),
-
-              // Register Link
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [

@@ -1,4 +1,6 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
+import 'theme/app_theme.dart';
+import 'screens/auth/login_screen.dart';
 
 void main() {
   runApp(const TenayeApp());
@@ -9,12 +11,11 @@ class TenayeApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const MaterialApp(
-      home: Scaffold(
-        body: Center(
-          child: Text('Ask about yourself'),
-        ),
-      ),
+    return MaterialApp(
+      title: 'Tenaye — Health Records Wallet',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.light,
+      home: const LoginScreen(),
     );
   }
 }

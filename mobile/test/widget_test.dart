@@ -1,12 +1,29 @@
+import 'package:http/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tenaye/main.dart';
+import 'package:tenaye/services/auth_service.dart';
+
+class _MemoryRefreshTokenStore implements RefreshTokenStore {
+  @override
+  Future<String?> read() async => null;
+
+  @override
+  Future<void> write(String token) async {}
+
+  @override
+  Future<void> delete() async {}
+}
 
 void main() {
-  testWidgets('App loads Home Screen successfully', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const TenayeApp());
+  testWidgets('App opens sign-in when no saved session exists', (WidgetTester tester) async {
+    final authService = AuthService(
+      client: MockClient((_) async => throw StateError('Unexpected HTTP request')),
+      tokenStore: _MemoryRefreshTokenStore(),
+    );
+    await tester.pumpWidget(TenayeApp(authService: authService));
+    await tester.pumpAndSettle();
 
-    // Verify that the Home Screen text is showing up.
-    expect(find.text('Ask about yourself'), findsOneWidget);
+    expect(find.text('Welcome Back'), findsOneWidget);
+    expect(find.text('Sign In'), findsOneWidget);
   });
 }

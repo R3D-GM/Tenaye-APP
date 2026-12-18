@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 
+import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/profile_row.dart';
 
-/// Profile — UI ONLY. All values below are mock data.
+/// Health profile values remain mock data until the profile API is implemented.
 class ProfileScreen extends StatelessWidget {
-  const ProfileScreen({super.key});
+  const ProfileScreen({super.key, this.authService});
+
+  final AuthService? authService;
 
   // --- Mock data — replace with real user data later ---
   static const String name = 'Rediet Girma';
@@ -17,6 +20,7 @@ class ProfileScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final user = (authService ?? AuthService.instance).currentUser;
     return Scaffold(
       body: SafeArea(
         child: ListView(
@@ -31,20 +35,23 @@ class ProfileScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 20),
-            _buildAvatarHeader(),
+            _buildAvatarHeader(
+              user?.fullName ?? name,
+              user?.email ?? email,
+            ),
             const SizedBox(height: 20),
             _buildInfoCard(),
             const SizedBox(height: 16),
             _buildSettingsCard(),
             const SizedBox(height: 20),
-            _buildLogoutButton(),
+            _buildLogoutButton(context),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildAvatarHeader() {
+  Widget _buildAvatarHeader(String displayName, String displayEmail) {
     return Row(
       children: [
         Container(
@@ -61,8 +68,8 @@ class ProfileScreen extends StatelessWidget {
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              name,
+            Text(
+              displayName,
               style: TextStyle(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,
@@ -70,8 +77,8 @@ class ProfileScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 2),
-            const Text(
-              email,
+            Text(
+              displayEmail,
               style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
             ),
           ],
@@ -139,9 +146,20 @@ class ProfileScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildLogoutButton() {
+  Widget _buildLogoutButton(BuildContext context) {
     return OutlinedButton(
-      onPressed: () {}, // TODO: clear session and navigate to the login screen
+      onPressed: () async {
+        try {
+          await (authService ?? AuthService.instance).logout();
+          if (!context.mounted) return;
+          Navigator.of(context).pushNamedAndRemoveUntil('/login', (_) => false);
+        } on AuthApiException catch (error) {
+          if (!context.mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(error.message)),
+          );
+        }
+      },
       style: OutlinedButton.styleFrom(
         foregroundColor: Colors.redAccent,
         side: const BorderSide(color: Color(0xFFE7C9C9)),

@@ -14,6 +14,23 @@ jobs:
   backend:
     name: Backend (lint and tests)
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: tenaye
+          POSTGRES_USER: tenaye
+          POSTGRES_PASSWORD: ci-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tenaye -d tenaye"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql+psycopg://tenaye:ci-only-password@127.0.0.1:5432/tenaye
+      JWT_SECRET_KEY: ci-only-test-key-0123456789abcdef0123456789abcdef
     defaults:
       run:
         working-directory: backend
@@ -32,6 +49,9 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Apply database migrations
+        run: alembic upgrade head
 
       - name: Lint with ruff
         run: ruff check .

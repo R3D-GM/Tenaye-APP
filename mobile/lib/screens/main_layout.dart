@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
 import 'home_screen.dart';
 import 'documents_screen.dart';
@@ -6,7 +8,9 @@ import 'medications_screen.dart';
 import 'profile_screen.dart';
 
 class MainLayoutWrapper extends StatefulWidget {
-  const MainLayoutWrapper({super.key});
+  const MainLayoutWrapper({super.key, this.authService});
+
+  final AuthService? authService;
 
   @override
   State<MainLayoutWrapper> createState() => _MainLayoutWrapperState();
@@ -14,14 +18,18 @@ class MainLayoutWrapper extends StatefulWidget {
 
 class _MainLayoutWrapperState extends State<MainLayoutWrapper> {
   int _currentIndex = 0;
+  late final List<Widget> _screens;
 
-  // List of your main screens
-  final List<Widget> _screens = [
-    const HomeScreen(),
-    const DocumentsScreen(),
-    const MedicationsScreen(),
-    const ProfileScreen(),
-  ];
+  @override
+  void initState() {
+    super.initState();
+    _screens = [
+      const HomeScreen(),
+      const DocumentsScreen(),
+      const MedicationsScreen(),
+      ProfileScreen(authService: widget.authService),
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {

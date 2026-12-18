@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import 'screens/auth/login_screen.dart';
+import 'services/auth_service.dart';
 import 'theme/app_theme.dart';
 import 'screens/splash_screen.dart';
 
@@ -7,7 +10,9 @@ void main() {
 }
 
 class TenayeApp extends StatelessWidget {
-  const TenayeApp({super.key});
+  const TenayeApp({super.key, this.authService});
+
+  final AuthService? authService;
 
   @override
   Widget build(BuildContext context) {
@@ -15,7 +20,10 @@ class TenayeApp extends StatelessWidget {
       title: 'Tenaye — Health Records Wallet',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
-      home: const SplashScreen(),
+      routes: {
+        '/login': (_) => LoginScreen(authService: authService),
+      },
+      home: SplashScreen(authService: authService),
     );
   }
 }

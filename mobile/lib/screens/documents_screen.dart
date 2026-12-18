@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
+import 'prescription/add_prescription_sheet.dart';
 
 class DocumentsScreen extends StatelessWidget {
   const DocumentsScreen({super.key});
@@ -67,9 +68,7 @@ class DocumentsScreen extends StatelessWidget {
                       
                       // Upload Button
                       ElevatedButton.icon(
-                        onPressed: () {
-                          // TODO: Open image picker
-                        },
+                        onPressed: () => showAddPrescriptionSheet(context),
                         icon: const Icon(Icons.upload_file),
                         label: const Text('Upload Document'),
                         style: ElevatedButton.styleFrom(

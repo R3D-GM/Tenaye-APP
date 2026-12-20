@@ -24,7 +24,7 @@ class _MainLayoutWrapperState extends State<MainLayoutWrapper> {
   void initState() {
     super.initState();
     _screens = [
-      const HomeScreen(),
+      HomeScreen(authService: widget.authService),
       const DocumentsScreen(),
       const MedicationsScreen(),
       ProfileScreen(authService: widget.authService),

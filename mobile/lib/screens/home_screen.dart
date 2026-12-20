@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+
+import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_logo.dart';
 
@@ -34,7 +36,9 @@ class _TailPainter extends CustomPainter {
 }
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, this.authService});
+
+  final AuthService? authService;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -365,6 +369,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final fullName =
+      (widget.authService ?? AuthService.instance).currentUser?.fullName.trim();
+    final firstName = fullName == null || fullName.isEmpty
+      ? 'there'
+      : fullName.split(RegExp(r'\s+')).first;
+
     return Scaffold(
       body: SingleChildScrollView(
         child: Column(
@@ -377,9 +387,9 @@ class _HomeScreenState extends State<HomeScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   // Welcome
-                  const Center(
+                  Center(
                     child: Text(
-                      'Welcome, Rediet!', // TODO: pull the name from the profile later
+                      'Welcome, $firstName!',
                       style: TextStyle(
                         fontSize: 26,
                         fontWeight: FontWeight.w600,

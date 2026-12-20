@@ -1,0 +1,155 @@
+import json
+from dataclasses import dataclass
+from typing import Any
+
+import httpx
+
+from app.core.config import get_settings
+
+GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
+
+
+@dataclass(frozen=True)
+class GeminiExtraction:
+    document_type: str
+    data: dict[str, Any]
+
+
+class GeminiUnavailableError(RuntimeError):
+    pass
+
+
+def _extract_json(text: str) -> dict[str, Any]:
+    cleaned = text.strip()
+    if cleaned.startswith("```"):
+        lines = cleaned.splitlines()
+        lines = [line for line in lines if not line.strip().startswith("```")]
+        cleaned = "\n".join(lines).strip()
+
+    parsed = json.loads(cleaned)
+    if not isinstance(parsed, dict):
+        raise TypeError("Gemini response must be a JSON object")
+    return parsed
+
+
+def extract_prescription_or_lab(raw_ocr_text: str) -> GeminiExtraction:
+    settings = get_settings()
+    if settings.gemini_api_key is None:
+        raise GeminiUnavailableError("GEMINI_API_KEY is not configured")
+
+    prompt = f"""
+You convert OCR text from a medical document into strict JSON.
+The document is either a prescription or a lab report.
+Never diagnose, prescribe, calculate missing values, or invent facts.
+Use null for fields that are missing or uncertain.
+Preserve test names and values exactly where possible.
+Return only JSON with this shape:
+{{
+  "document_type": "prescription|lab_report|unsupported",
+  "hospital_name": null,
+  "diagnosis_date": null,
+  "medications": [],
+  "lab_name": null,
+  "sample_date": null,
+  "laboratory": null,
+  "test_results": []
+}}
+For medications, use: name, dosage, frequency, duration, instructions.
+For test_results, use: test_name, value, unit, reference_range, status, uncertainty.
+
+OCR text:
+{raw_ocr_text}
+"""
+
+    url = f"{GEMINI_API_BASE}/models/{settings.gemini_model}:generateContent"
+    headers = {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "x-goog-api-key": settings.gemini_api_key.get_secret_value(),
+    }
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {
+            "temperature": 0,
+            "responseMimeType": "application/json",
+        },
+    }
+
+    try:
+        with httpx.Client(timeout=30.0) as client:
+            response = client.post(url, headers=headers, json=payload)
+    except httpx.TimeoutException as error:
+        raise GeminiUnavailableError("Gemini request timed out") from error
+    except httpx.HTTPError as error:
+        raise GeminiUnavailableError("Gemini request failed") from error
+
+    if response.status_code == 503:
+        raise GeminiUnavailableError("Gemini is temporarily unavailable")
+    if response.status_code >= 400:
+        raise GeminiUnavailableError(f"Gemini returned HTTP {response.status_code}")
+
+    try:
+        body = response.json()
+        content = body["candidates"][0]["content"]["parts"][0]["text"]
+        parsed = _extract_json(content)
+    except (KeyError, IndexError, TypeError, json.JSONDecodeError) as error:
+        raise GeminiUnavailableError("Gemini returned invalid JSON") from error
+
+    document_type = parsed.get("document_type")
+    if document_type not in {"prescription", "lab_report", "unsupported"}:
+        raise GeminiUnavailableError("Gemini returned an invalid document type")
+
+    return GeminiExtraction(document_type=document_type, data=parsed)
+
+
+def explain_confirmed_record(record_json: dict[str, Any], language: str) -> str:
+    settings = get_settings()
+    if settings.gemini_api_key is None:
+        raise GeminiUnavailableError("GEMINI_API_KEY is not configured")
+
+    if language not in {"en", "am"}:
+        raise ValueError("language must be 'en' or 'am'")
+
+    language_name = "English" if language == "en" else "simple Amharic"
+    prompt = f"""
+Explain this confirmed medical record in plain {language_name}.
+Never diagnose, prescribe, invent missing information, or state that a result is normal or dangerous.
+Clearly say uncertainty is possible and recommend consulting a qualified healthcare professional.
+Keep the explanation short, respectful, and easy to read.
+Return plain text only, with no markdown.
+
+Confirmed record JSON:
+{json.dumps(record_json, ensure_ascii=False)}
+"""
+
+    url = f"{GEMINI_API_BASE}/models/{settings.gemini_model}:generateContent"
+    headers = {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "x-goog-api-key": settings.gemini_api_key.get_secret_value(),
+    }
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"temperature": 0.2},
+    }
+
+    try:
+        with httpx.Client(timeout=30.0) as client:
+            response = client.post(url, headers=headers, json=payload)
+    except httpx.TimeoutException as error:
+        raise GeminiUnavailableError("Gemini request timed out") from error
+    except httpx.HTTPError as error:
+        raise GeminiUnavailableError("Gemini request failed") from error
+
+    if response.status_code >= 400:
+        raise GeminiUnavailableError(f"Gemini returned HTTP {response.status_code}")
+
+    try:
+        body = response.json()
+        text = body["candidates"][0]["content"]["parts"][0]["text"]
+    except (KeyError, IndexError, TypeError) as error:
+        raise GeminiUnavailableError("Gemini returned an invalid response") from error
+
+    if not isinstance(text, str) or not text.strip():
+        raise GeminiUnavailableError("Gemini returned an empty explanation")
+    return text.strip()

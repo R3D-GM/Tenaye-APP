@@ -84,6 +84,8 @@ class AuthService {
   String? _accessToken;
   AuthenticatedUser? currentUser;
 
+  String? get accessToken => _accessToken;
+
   Future<AuthenticatedUser> register({
     required String fullName,
     required String email,

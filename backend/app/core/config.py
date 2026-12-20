@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     jwt_audience: str = "tenaye-mobile"
     cors_allowed_origins: list[str] = Field(default_factory=list)
     cors_allow_origin_regex: str | None = r"^http://(localhost|127\.0\.0\.1)(:\d+)?$"
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = "gemini-2.5-flash"
 
     @field_validator("jwt_secret_key")
     @classmethod

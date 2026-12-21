@@ -1,12 +1,19 @@
 import 'package:flutter/material.dart';
 import '../../theme/app_theme.dart';
 import 'review_confirm_screen.dart';
+import 'unreadable_document_screen.dart';
+
+/// Change this to true to preview the "We couldn't read this document" screen.
+const bool kSimulateReadFailure = false;
 
 /// "Reading your prescription" loading screen.
-/// UI only: it waits 3 seconds, then opens the review screen.
-/// TODO: replace the timer with the real call to the backend that reads the photo.
+/// UI only: it waits 3 seconds, then opens the review screen
+/// (or the "couldn't read" screen when kSimulateReadFailure is true).
+/// TODO: replace the timer with the real call that reads the photo.
 class ReadingPrescriptionScreen extends StatefulWidget {
-  const ReadingPrescriptionScreen({super.key});
+  final VoidCallback onRetake;
+
+  const ReadingPrescriptionScreen({super.key, required this.onRetake});
 
   @override
   State<ReadingPrescriptionScreen> createState() =>
@@ -19,9 +26,12 @@ class _ReadingPrescriptionScreenState extends State<ReadingPrescriptionScreen> {
     super.initState();
     Future.delayed(const Duration(seconds: 3), () {
       if (!mounted) return;
+      final Widget next = kSimulateReadFailure
+          ? UnreadableDocumentScreen(onRetake: widget.onRetake)
+          : const ReviewConfirmScreen();
       Navigator.pushReplacement(
         context,
-        MaterialPageRoute(builder: (_) => const ReviewConfirmScreen()),
+        MaterialPageRoute(builder: (_) => next),
       );
     });
   }

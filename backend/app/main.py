@@ -10,14 +10,16 @@ from app.core.config import get_settings
 
 app = FastAPI(title="Tenaye Health Records API", version="0.1.0")
 settings = get_settings()
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_allowed_origins,
-    allow_origin_regex=settings.cors_allow_origin_regex,
+    allow_origins=["*"],
+    allow_origin_regex=None,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
 )
+
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(profile_router, prefix="/api/v1")
 app.include_router(documents_router, prefix="/api/v1")

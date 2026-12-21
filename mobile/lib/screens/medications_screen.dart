@@ -1,26 +1,61 @@
 import 'package:flutter/material.dart';
 
+import '../models/prescription_record.dart';
+import '../models/reminder_time.dart';
 import '../theme/app_theme.dart';
 import '../widgets/medication_card.dart';
+import 'medications/medication_detail_screen.dart';
 
-/// Medications — UI ONLY.
+/// Medications: UI only.
 ///
 /// Medications only ever come from confirmed prescriptions (no manual
 /// "add medication" entry in this app), so the empty state points the
 /// user back to Documents instead of offering an add button.
 class MedicationsScreen extends StatelessWidget {
-  const MedicationsScreen({super.key});
+  const MedicationsScreen({super.key, this.onGoToDocuments});
 
+  /// Called by the empty state's "Go to Documents" button.
+  final VoidCallback? onGoToDocuments;
+
+  // TODO: replace with HealthApiService.listMedications().
+  // Make this list empty ([]) to preview the empty state.
   static const List<_MockMedication> _mockMedications = [
     _MockMedication(
       name: 'Amoxicillin 500mg',
       frequency: 'Twice a day',
+      duration: '7 days',
       nextTimeLabel: '2:00 PM',
+      reminders: [
+        ReminderTime(TimeOfDay(hour: 8, minute: 0)),
+        ReminderTime(TimeOfDay(hour: 20, minute: 0)),
+      ],
+      source: PrescriptionRecord(
+        medicationName: 'Amoxicillin',
+        dosage: '500mg',
+        frequency: 'Twice a day',
+        duration: '7 days',
+        doctor: 'Dr. Alemu',
+        facility: 'St. Paul\'s Hospital',
+        dateLabel: 'Nov 20',
+        confirmed: true,
+      ),
     ),
     _MockMedication(
       name: 'Ibuprofen 200mg',
       frequency: 'As needed',
+      duration: '',
       nextTimeLabel: null,
+      reminders: [],
+      source: PrescriptionRecord(
+        medicationName: 'Ibuprofen',
+        dosage: '200mg',
+        frequency: 'As needed',
+        duration: '',
+        doctor: 'Dr. Fikru',
+        facility: 'Bethzatha Clinic',
+        dateLabel: 'Nov 2',
+        confirmed: true,
+      ),
     ),
   ];
 
@@ -66,6 +101,20 @@ class MedicationsScreen extends StatelessWidget {
           name: med.name,
           frequency: med.frequency,
           nextTimeLabel: med.nextTimeLabel,
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => MedicationDetailScreen(
+                  name: med.name,
+                  frequency: med.frequency,
+                  duration: med.duration,
+                  reminders: med.reminders,
+                  sourceRecord: med.source,
+                ),
+              ),
+            );
+          },
         );
       },
     );
@@ -74,17 +123,26 @@ class MedicationsScreen extends StatelessWidget {
   Widget _buildEmptyState(BuildContext context) {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 40),
+        padding: const EdgeInsets.symmetric(horizontal: 32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.medication_outlined, size: 40, color: AppColors.textMuted),
-            const SizedBox(height: 14),
+            Container(
+              width: 60,
+              height: 60,
+              decoration: BoxDecoration(
+                color: AppColors.iconBubble,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: const Icon(Icons.medication_outlined,
+                  size: 30, color: AppColors.accent),
+            ),
+            const SizedBox(height: 18),
             const Text(
               'No medications yet',
               style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
                 color: AppColors.textPrimary,
               ),
             ),
@@ -92,18 +150,27 @@ class MedicationsScreen extends StatelessWidget {
             const Text(
               'Confirmed prescriptions will show up here.',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
+              style: TextStyle(
+                  fontSize: 13.5, color: AppColors.textSecondary, height: 1.4),
             ),
-            const SizedBox(height: 18),
-            OutlinedButton(
-              onPressed: () {}, // TODO: navigate to the Documents tab
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.accent,
-                side: const BorderSide(color: AppColors.accent),
-                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            const SizedBox(height: 22),
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton(
+                onPressed: onGoToDocuments,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.accent,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(vertical: 15),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
+                child: const Text(
+                  'Go to Documents',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                ),
               ),
-              child: const Text('Go to Documents'),
             ),
           ],
         ),
@@ -115,11 +182,17 @@ class MedicationsScreen extends StatelessWidget {
 class _MockMedication {
   final String name;
   final String frequency;
+  final String duration;
   final String? nextTimeLabel;
+  final List<ReminderTime> reminders;
+  final PrescriptionRecord? source;
 
   const _MockMedication({
     required this.name,
     required this.frequency,
+    required this.duration,
     required this.nextTimeLabel,
+    required this.reminders,
+    required this.source,
   });
 }

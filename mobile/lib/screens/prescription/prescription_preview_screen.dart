@@ -98,7 +98,8 @@ class PrescriptionPreviewScreen extends StatelessWidget {
                         Navigator.pushReplacement(
                           context,
                           MaterialPageRoute(
-                            builder: (_) => const ReadingPrescriptionScreen(),
+                            builder: (_) =>
+                                ReadingPrescriptionScreen(onRetake: onRetake),
                           ),
                         );
                       },

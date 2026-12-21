@@ -26,7 +26,10 @@ class _MainLayoutWrapperState extends State<MainLayoutWrapper> {
     _screens = [
       HomeScreen(authService: widget.authService),
       const DocumentsScreen(),
-      const MedicationsScreen(),
+      MedicationsScreen(
+        // The empty Medications page sends the person to the Documents tab
+        onGoToDocuments: () => setState(() => _currentIndex = 1),
+      ),
       ProfileScreen(authService: widget.authService),
     ];
   }

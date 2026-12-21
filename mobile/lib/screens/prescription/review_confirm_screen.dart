@@ -1,23 +1,40 @@
 import 'package:flutter/material.dart';
+import '../../models/prescription_record.dart';
 import '../../theme/app_theme.dart';
+import 'confirmed_record_screen.dart';
+import 'not_a_prescription_screen.dart';
 
 /// "Review and confirm": the person checks every field the app read
 /// from the prescription and can edit any of them.
 /// Nothing is saved until they tap "Confirm record".
 class ReviewConfirmScreen extends StatefulWidget {
-  const ReviewConfirmScreen({super.key});
+  /// A record that is waiting for review (opened from Documents).
+  /// When null, the screen shows example values from a fresh photo.
+  final PrescriptionRecord? initial;
+
+  const ReviewConfirmScreen({super.key, this.initial});
 
   @override
   State<ReviewConfirmScreen> createState() => _ReviewConfirmScreenState();
 }
 
 class _ReviewConfirmScreenState extends State<ReviewConfirmScreen> {
-  // TODO: replace these mock values with what the backend reads from the photo
-  final TextEditingController _name = TextEditingController(text: 'Amoxicillin');
-  final TextEditingController _dosage = TextEditingController(text: '500mg');
-  final TextEditingController _frequency =
-      TextEditingController(text: 'Twice a day');
-  final TextEditingController _duration = TextEditingController(text: '7 days');
+  late final TextEditingController _name;
+  late final TextEditingController _dosage;
+  late final TextEditingController _frequency;
+  late final TextEditingController _duration;
+
+  @override
+  void initState() {
+    super.initState();
+    final initial = widget.initial;
+    // TODO: replace these example values with what the backend reads from the photo
+    _name = TextEditingController(text: initial?.medicationName ?? 'Amoxicillin');
+    _dosage = TextEditingController(text: initial?.dosage ?? '500mg');
+    _frequency =
+        TextEditingController(text: initial?.frequency ?? 'Twice a day');
+    _duration = TextEditingController(text: initial?.duration ?? '7 days');
+  }
 
   @override
   void dispose() {
@@ -29,12 +46,29 @@ class _ReviewConfirmScreenState extends State<ReviewConfirmScreen> {
   }
 
   void _confirm() {
-    // TODO: save the confirmed record through the backend,
-    // then open the confirmed record screen (next batch).
-    final messenger = ScaffoldMessenger.of(context);
-    Navigator.of(context).pop();
-    messenger.showSnackBar(
-      const SnackBar(content: Text('Record confirmed (UI only for now)')),
+    if (_name.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please enter the medication name.')),
+      );
+      return;
+    }
+
+    // TODO: save with HealthApiService.confirmRecord(recordId, confirmedJson)
+    final initial = widget.initial;
+    final record = PrescriptionRecord(
+      medicationName: _name.text.trim(),
+      dosage: _dosage.text.trim(),
+      frequency: _frequency.text.trim(),
+      duration: _duration.text.trim(),
+      doctor: initial?.doctor ?? '',
+      facility: initial?.facility ?? '',
+      dateLabel: initial?.dateLabel ?? PrescriptionRecord.todayLabel(),
+      confirmed: true,
+    );
+
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(builder: (_) => ConfirmedRecordScreen(record: record)),
     );
   }
 
@@ -97,6 +131,23 @@ class _ReviewConfirmScreenState extends State<ReviewConfirmScreen> {
                   child: const Text(
                     'Confirm record',
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Center(
+                child: TextButton(
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const NotAPrescriptionScreen(),
+                    ),
+                  ),
+                  style: TextButton.styleFrom(
+                      foregroundColor: AppColors.textSecondary),
+                  child: const Text(
+                    'Not a prescription?',
+                    style: TextStyle(fontSize: 14),
                   ),
                 ),
               ),

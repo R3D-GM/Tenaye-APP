@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
+import '../services/health_api_service.dart';
+import '../services/sync_service.dart';
 import '../theme/app_theme.dart';
 import 'home_screen.dart';
 import 'documents_screen.dart';
@@ -18,20 +20,30 @@ class MainLayoutWrapper extends StatefulWidget {
 
 class _MainLayoutWrapperState extends State<MainLayoutWrapper> {
   int _currentIndex = 0;
+  late final AuthService _authService =
+      widget.authService ?? AuthService.instance;
+  late final HealthApiService _api =
+      HealthApiService(authService: _authService);
   late final List<Widget> _screens;
 
   @override
   void initState() {
     super.initState();
     _screens = [
-      HomeScreen(authService: widget.authService),
-      const DocumentsScreen(),
+      HomeScreen(
+        authService: _authService,
+        api: _api,
+        onTabSelected: (index) => setState(() => _currentIndex = index),
+      ),
+      DocumentsScreen(api: _api),
       MedicationsScreen(
+        api: _api,
         // The empty Medications page sends the person to the Documents tab
         onGoToDocuments: () => setState(() => _currentIndex = 1),
       ),
-      ProfileScreen(authService: widget.authService),
+      ProfileScreen(authService: _authService),
     ];
+    SyncService.instance.syncNow(_api).catchError((_) {});
   }
 
   @override
@@ -50,12 +62,14 @@ class _MainLayoutWrapperState extends State<MainLayoutWrapper> {
         type: BottomNavigationBarType.fixed,
         showUnselectedLabels: true,
         items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.home_outlined), label: 'Home'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.home_outlined), label: 'Home'),
           BottomNavigationBarItem(
               icon: Icon(Icons.description_outlined), label: 'Documents'),
           BottomNavigationBarItem(
               icon: Icon(Icons.medication_outlined), label: 'Meds'),
-          BottomNavigationBarItem(icon: Icon(Icons.person_outline), label: 'Profile'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.person_outline), label: 'Profile'),
         ],
       ),
     );

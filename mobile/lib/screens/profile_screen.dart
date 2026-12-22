@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
+import '../services/local_db.dart';
+import '../services/notification_service.dart';
 import '../services/profile_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/profile_row.dart';
 import 'auth/health_profile_setup_screen.dart';
+import 'emergency_card_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key, this.authService});
@@ -22,6 +25,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   HealthProfileData? _profile;
   String? _error;
   bool _loading = true;
+  bool _notificationsEnabled = true;
 
   // Language stays mock data until language settings are implemented
   static const String _language = 'English';
@@ -30,6 +34,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
   void initState() {
     super.initState();
     _load();
+    _loadNotificationPref();
+  }
+
+  Future<void> _loadNotificationPref() async {
+    final enabled = await NotificationService.instance.isNotificationsEnabled();
+    if (mounted) {
+      setState(() => _notificationsEnabled = enabled);
+    }
   }
 
   Future<void> _load() async {
@@ -39,10 +51,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
     });
     try {
       final profile = await _profileService.getProfile();
+      await LocalDb.instance.saveProfile(profile.toJson());
       if (!mounted) return;
       setState(() => _profile = profile);
     } on ProfileApiException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+      final cached = await LocalDb.instance.getProfile();
+      if (!mounted) return;
+      if (cached != null) {
+        setState(() => _profile = HealthProfileData.fromJson(cached));
+      } else {
+        setState(() => _error = error.message);
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -116,6 +135,29 @@ class _ProfileScreenState extends State<ProfileScreen> {
             const SizedBox(height: 8),
             _buildHealthCard(),
             const SizedBox(height: 16),
+            if (_profile != null) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                decoration: _cardDecoration,
+                child: ProfileRow(
+                  label: 'Emergency Health Card',
+                  value: 'View & share PDF',
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => EmergencyCardScreen(
+                          fullName: user?.fullName ?? 'Tenaye User',
+                          email: user?.email ?? '',
+                          profile: _profile!,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
             _buildSettingsCard(),
             const SizedBox(height: 20),
             _buildLogoutButton(context),
@@ -206,7 +248,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final profile = _profile ?? const HealthProfileData();
     const notSet = 'Not set';
 
-    String join(List<String> items) => items.isEmpty ? notSet : items.join(', ');
+    String join(List<String> items) =>
+        items.isEmpty ? notSet : items.join(', ');
 
     String number(double? value, String unit) {
       if (value == null) return notSet;
@@ -224,7 +267,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
 
     String contact() {
-      final parts = [profile.emergencyContactName, profile.emergencyContactPhone]
+      final parts = [
+        profile.emergencyContactName,
+        profile.emergencyContactPhone
+      ]
           .whereType<String>()
           .map((part) => part.trim())
           .where((part) => part.isNotEmpty)
@@ -236,8 +282,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
     final rows = <Widget>[
       ProfileRow(
-          label: 'Blood type', value: profile.bloodType ?? notSet, onTap: _edit),
-      ProfileRow(label: 'Allergies', value: join(profile.allergies), onTap: _edit),
+          label: 'Blood type',
+          value: profile.bloodType ?? notSet,
+          onTap: _edit),
+      ProfileRow(
+          label: 'Allergies', value: join(profile.allergies), onTap: _edit),
       ProfileRow(
           label: 'Existing conditions',
           value: join(profile.conditions),
@@ -298,9 +347,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
             ),
           ),
           Switch(
-            value: true,
+            value: _notificationsEnabled,
             activeColor: AppColors.accent,
-            onChanged: (_) {}, // TODO: persist the notification preference
+            onChanged: (value) async {
+              setState(() => _notificationsEnabled = value);
+              await NotificationService.instance.setNotificationsEnabled(value);
+              if (value) {
+                final meds = await LocalDb.instance.getMedications();
+                final reminders = await LocalDb.instance.getReminders();
+                await NotificationService.instance.syncReminders(
+                  medications: meds,
+                  reminders: reminders,
+                );
+              }
+            },
           ),
         ],
       ),
@@ -312,6 +372,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       onPressed: () async {
         try {
           await (widget.authService ?? AuthService.instance).logout();
+          await LocalDb.instance.clearAll();
           if (!context.mounted) return;
           Navigator.of(context).pushNamedAndRemoveUntil('/login', (_) => false);
         } on AuthApiException catch (error) {

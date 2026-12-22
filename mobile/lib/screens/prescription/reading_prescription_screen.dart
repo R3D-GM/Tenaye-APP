@@ -1,24 +1,30 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+
+import '../../models/prescription_record.dart';
+import '../../services/health_api_service.dart';
+import '../../services/local_db.dart';
 import '../../theme/app_theme.dart';
 import 'review_confirm_screen.dart';
 import 'unreadable_document_screen.dart';
 
-/// Change this to true to preview the "We couldn't read this document" screen.
-const bool kSimulateReadFailure = false;
-
 /// "Reading your prescription" loading screen.
-/// UI only: it waits 3 seconds, then opens the review screen
-/// (or the "couldn't read" screen when kSimulateReadFailure is true).
-/// TODO: upload [image] and read it with HealthApiService instead of the timer.
+/// Uploads the selected image bytes, runs OCR + extraction on the backend,
+/// and opens Review & Confirm (or UnreadableDocumentScreen on failure).
 class ReadingPrescriptionScreen extends StatefulWidget {
   final XFile image;
   final VoidCallback onRetake;
+  final HealthApiService? api;
+  final VoidCallback? onComplete;
 
   const ReadingPrescriptionScreen({
     super.key,
     required this.image,
     required this.onRetake,
+    this.api,
+    this.onComplete,
   });
 
   @override
@@ -27,60 +33,163 @@ class ReadingPrescriptionScreen extends StatefulWidget {
 }
 
 class _ReadingPrescriptionScreenState extends State<ReadingPrescriptionScreen> {
+  late final HealthApiService _api = widget.api ?? HealthApiService();
+  String? _error;
+
   @override
   void initState() {
     super.initState();
-    Future.delayed(const Duration(seconds: 3), () {
-      if (!mounted) return;
-      final Widget next = kSimulateReadFailure
-          ? UnreadableDocumentScreen(onRetake: widget.onRetake)
-          : const ReviewConfirmScreen();
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (_) => next),
+    _process();
+  }
+
+  String _newUuid() {
+    final random = Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+  }
+
+  Future<void> _process() async {
+    final documentId = _newUuid();
+    final bytes = await widget.image.readAsBytes();
+    final filename =
+        widget.image.name.isEmpty ? 'prescription.jpg' : widget.image.name;
+    try {
+      await _api.uploadDocument(
+        documentId: documentId,
+        bytes: bytes,
+        filename: filename,
+        mimeType: widget.image.mimeType,
       );
-    });
+      final document = await _api.processDocument(documentId);
+      if (!mounted) return;
+      if (document['status'] != 'processed' ||
+          document['document_type'] != 'prescription') {
+        await Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => UnreadableDocumentScreen(onRetake: widget.onRetake),
+          ),
+        );
+        return;
+      }
+      final recordJson = await _api.getRecordByDocument(documentId);
+      if (!mounted) return;
+      final record = PrescriptionRecord.fromDocumentAndRecord(
+        document: document,
+        record: recordJson,
+      );
+      await Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ReviewConfirmScreen(
+            initial: record,
+            api: _api,
+            onComplete: widget.onComplete,
+          ),
+        ),
+      );
+    } on HealthApiException catch (error) {
+      if (error.statusCode == null) {
+        await LocalDb.instance.queuePendingUpload(
+          documentId: documentId,
+          filename: filename,
+          mimeType: widget.image.mimeType,
+          bytes: bytes,
+        );
+        widget.onComplete?.call();
+        if (mounted) {
+          setState(
+            () => _error =
+                'You appear to be offline. This prescription was queued and will upload when you sync.',
+          );
+        }
+        return;
+      }
+      if (mounted) {
+        setState(() => _error = error.message);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(
+          () => _error =
+              'Could not process this image. Check your connection and try again.',
+        );
+      }
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    return const Scaffold(
+    return Scaffold(
       body: SafeArea(
         child: Center(
           child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 40),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  width: 56,
-                  height: 56,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 4,
-                    color: AppColors.accent,
+            padding: const EdgeInsets.symmetric(horizontal: 40),
+            child: _error == null
+                ? const Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        width: 56,
+                        height: 56,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 4,
+                          color: AppColors.accent,
+                        ),
+                      ),
+                      SizedBox(height: 28),
+                      Text(
+                        'Reading your prescription',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      SizedBox(height: 8),
+                      Text(
+                        'This usually takes a few seconds',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  )
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.error_outline,
+                          size: 44, color: Colors.redAccent),
+                      const SizedBox(height: 16),
+                      Text(
+                        _error!,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(color: AppColors.textSecondary),
+                      ),
+                      const SizedBox(height: 20),
+                      ElevatedButton(
+                        onPressed: () {
+                          setState(() => _error = null);
+                          _process();
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.accent,
+                          foregroundColor: Colors.white,
+                        ),
+                        child: const Text('Try again'),
+                      ),
+                      TextButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text('Go back'),
+                      ),
+                    ],
                   ),
-                ),
-                SizedBox(height: 28),
-                Text(
-                  'Reading your prescription',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-                SizedBox(height: 8),
-                Text(
-                  'This usually takes a few seconds',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-              ],
-            ),
           ),
         ),
       ),

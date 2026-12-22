@@ -27,15 +27,18 @@ class ProfileRow extends StatelessWidget {
             Expanded(
               child: Text(
                 label,
-                style: const TextStyle(fontSize: 14, color: AppColors.textPrimary),
+                style:
+                    const TextStyle(fontSize: 14, color: AppColors.textPrimary),
               ),
             ),
             Text(
               value,
-              style: const TextStyle(fontSize: 14, color: AppColors.textSecondary),
+              style:
+                  const TextStyle(fontSize: 14, color: AppColors.textSecondary),
             ),
             const SizedBox(width: 6),
-            const Icon(Icons.chevron_right, size: 18, color: AppColors.textMuted),
+            const Icon(Icons.chevron_right,
+                size: 18, color: AppColors.textMuted),
           ],
         ),
       ),

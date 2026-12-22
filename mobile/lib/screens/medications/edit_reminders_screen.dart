@@ -1,17 +1,25 @@
 import 'package:flutter/material.dart';
+
 import '../../models/reminder_time.dart';
+import '../../services/health_api_service.dart';
+import '../../services/local_db.dart';
+import '../../services/notification_service.dart';
 import '../../theme/app_theme.dart';
 
 /// Edit the reminder times of one medication: switch each on or off,
-/// remove it, or add a new time. "Save" returns the new list.
+/// remove it, or add a new time. "Save" syncs changes with the backend.
 class EditRemindersScreen extends StatefulWidget {
+  final String? medicationId;
   final String medicationName;
   final List<ReminderTime> initial;
+  final HealthApiService? api;
 
   const EditRemindersScreen({
     super.key,
+    this.medicationId,
     required this.medicationName,
     required this.initial,
+    this.api,
   });
 
   @override
@@ -19,7 +27,10 @@ class EditRemindersScreen extends StatefulWidget {
 }
 
 class _EditRemindersScreenState extends State<EditRemindersScreen> {
+  late final HealthApiService _api = widget.api ?? HealthApiService();
   late List<ReminderTime> _items;
+  bool _saving = false;
+  String? _error;
 
   @override
   void initState() {
@@ -49,9 +60,82 @@ class _EditRemindersScreenState extends State<EditRemindersScreen> {
     });
   }
 
-  void _save() {
-    // TODO: save with HealthApiService.createReminder / deleteReminder
-    Navigator.pop(context, _items);
+  Future<void> _save() async {
+    if (_saving) return;
+    final medicationId = widget.medicationId;
+    if (medicationId == null || medicationId.isEmpty) {
+      Navigator.pop(context, _items);
+      return;
+    }
+
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+
+    try {
+      final initialById = <String, ReminderTime>{
+        for (final item in widget.initial)
+          if (item.id != null) item.id!: item,
+      };
+      final currentIds = <String>{
+        for (final item in _items)
+          if (item.id != null) item.id!,
+      };
+
+      for (final removedId
+          in initialById.keys.where((id) => !currentIds.contains(id))) {
+        await _api.deleteReminder(removedId);
+      }
+
+      final savedItems = <ReminderTime>[];
+      for (final item in _items) {
+        if (item.id == null) {
+          final created = await _api.createReminder(
+            medicationId: medicationId,
+            timeOfDay: item.toApiTime(),
+            timezone: 'Africa/Addis_Ababa',
+            repeatDays: item.repeatDays,
+            isEnabled: item.enabled,
+          );
+          savedItems.add(ReminderTime.fromJson(created));
+        } else {
+          final original = initialById[item.id!];
+          if (original == null ||
+              original.enabled != item.enabled ||
+              original.toApiTime() != item.toApiTime()) {
+            final updated = await _api.updateReminder(
+              reminderId: item.id!,
+              timeOfDay: item.toApiTime(),
+              isEnabled: item.enabled,
+            );
+            savedItems.add(ReminderTime.fromJson(updated));
+          } else {
+            savedItems.add(item);
+          }
+        }
+      }
+
+      savedItems.sort((a, b) => _minutes(a.time).compareTo(_minutes(b.time)));
+      final allMeds = await _api.listMedications();
+      final allReminders = await _api.listReminders();
+      await LocalDb.instance.upsertMedications(allMeds);
+      await LocalDb.instance.upsertReminders(allReminders);
+      await NotificationService.instance.syncReminders(
+        medications: allMeds,
+        reminders: allReminders,
+      );
+      if (!mounted) return;
+      Navigator.pop(context, savedItems);
+    } on HealthApiException catch (error) {
+      if (mounted) {
+        setState(() => _error = error.message);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _saving = false);
+      }
+    }
   }
 
   @override
@@ -64,11 +148,10 @@ class _EditRemindersScreenState extends State<EditRemindersScreen> {
           children: [
             Text(
               widget.medicationName,
-              style: const TextStyle(
-                  fontSize: 14, color: AppColors.textSecondary),
+              style:
+                  const TextStyle(fontSize: 14, color: AppColors.textSecondary),
             ),
             const SizedBox(height: 14),
-
             if (_items.isEmpty)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 16),
@@ -77,14 +160,12 @@ class _EditRemindersScreenState extends State<EditRemindersScreen> {
                   style: TextStyle(fontSize: 14, color: AppColors.textMuted),
                 ),
               ),
-
             for (int i = 0; i < _items.length; i++) _buildRow(i),
-
             const SizedBox(height: 4),
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton(
-                onPressed: _addTime,
+                onPressed: _saving ? null : _addTime,
                 style: TextButton.styleFrom(
                   foregroundColor: AppColors.accent,
                   padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -95,12 +176,15 @@ class _EditRemindersScreenState extends State<EditRemindersScreen> {
                 ),
               ),
             ),
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text(_error!, style: const TextStyle(color: Colors.redAccent)),
+            ],
             const SizedBox(height: 14),
-
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
-                onPressed: _save,
+                onPressed: _saving ? null : _save,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.accent,
                   foregroundColor: Colors.white,
@@ -109,10 +193,20 @@ class _EditRemindersScreenState extends State<EditRemindersScreen> {
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12)),
                 ),
-                child: const Text(
-                  'Save',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                ),
+                child: _saving
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Text(
+                        'Save',
+                        style: TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.w600),
+                      ),
               ),
             ),
           ],
@@ -146,15 +240,18 @@ class _EditRemindersScreenState extends State<EditRemindersScreen> {
           ),
           IconButton(
             tooltip: 'Remove',
-            onPressed: () => setState(() => _items.removeAt(index)),
+            onPressed:
+                _saving ? null : () => setState(() => _items.removeAt(index)),
             icon: const Icon(Icons.delete_outline,
                 size: 20, color: AppColors.textMuted),
           ),
           Switch(
             value: item.enabled,
             activeColor: AppColors.accent,
-            onChanged: (value) =>
-                setState(() => _items[index] = item.copyWith(enabled: value)),
+            onChanged: _saving
+                ? null
+                : (value) => setState(
+                    () => _items[index] = item.copyWith(enabled: value)),
           ),
         ],
       ),

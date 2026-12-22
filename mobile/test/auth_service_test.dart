@@ -31,7 +31,8 @@ http.Response _jsonResponse(Map<String, Object?> body, int statusCode) {
 }
 
 void main() {
-  test('registration stores refresh token and loads the current user', () async {
+  test('registration stores refresh token and loads the current user',
+      () async {
     final tokenStore = _MemoryRefreshTokenStore();
     final client = MockClient((request) async {
       if (request.url.path == '/api/v1/auth/register') {

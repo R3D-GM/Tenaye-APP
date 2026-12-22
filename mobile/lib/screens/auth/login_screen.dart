@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../services/api_config.dart';
 import '../../services/auth_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_logo.dart';
@@ -59,6 +60,45 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  Future<void> _configureServerUrl() async {
+    final controller = TextEditingController(text: ApiConfig.baseUrl);
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Backend server URL'),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(
+            labelText: 'API URL',
+            hintText: 'http://192.168.1.10:8000',
+          ),
+          keyboardType: TextInputType.url,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, ''),
+            child: const Text('Reset default'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (saved == null || !mounted) return;
+    await ApiConfig.setOverride(saved);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Server URL: ${ApiConfig.baseUrl}')),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -92,36 +132,42 @@ class _LoginScreenState extends State<LoginScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-              TextFormField(
-                controller: _emailController,
-                autofillHints: const [AutofillHints.username, AutofillHints.email],
-                decoration: InputDecoration(
-                  labelText: 'Email',
-                  prefixIcon: const Icon(Icons.email_outlined),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                keyboardType: TextInputType.emailAddress,
-                textInputAction: TextInputAction.next,
-                validator: (value) => value == null || !value.contains('@')
-                    ? 'Enter a valid email address'
-                    : null,
-              ),
-              const SizedBox(height: 16),
-              TextFormField(
-                controller: _passwordController,
-                autofillHints: const [AutofillHints.password],
-                decoration: InputDecoration(
-                  labelText: 'Password',
-                  prefixIcon: const Icon(Icons.lock_outline),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                obscureText: true,
-                textInputAction: TextInputAction.done,
-                onFieldSubmitted: (_) => _submit(),
-                validator: (value) => value == null || value.isEmpty
-                    ? 'Enter your password'
-                    : null,
-              ),
+                    TextFormField(
+                      controller: _emailController,
+                      autofillHints: const [
+                        AutofillHints.username,
+                        AutofillHints.email
+                      ],
+                      decoration: InputDecoration(
+                        labelText: 'Email',
+                        prefixIcon: const Icon(Icons.email_outlined),
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12)),
+                      ),
+                      keyboardType: TextInputType.emailAddress,
+                      textInputAction: TextInputAction.next,
+                      validator: (value) =>
+                          value == null || !value.contains('@')
+                              ? 'Enter a valid email address'
+                              : null,
+                    ),
+                    const SizedBox(height: 16),
+                    TextFormField(
+                      controller: _passwordController,
+                      autofillHints: const [AutofillHints.password],
+                      decoration: InputDecoration(
+                        labelText: 'Password',
+                        prefixIcon: const Icon(Icons.lock_outline),
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12)),
+                      ),
+                      obscureText: true,
+                      textInputAction: TextInputAction.done,
+                      onFieldSubmitted: (_) => _submit(),
+                      validator: (value) => value == null || value.isEmpty
+                          ? 'Enter your password'
+                          : null,
+                    ),
                   ],
                 ),
               ),
@@ -132,10 +178,13 @@ class _LoginScreenState extends State<LoginScreen> {
                   onPressed: () {
                     Navigator.push(
                       context,
-                      MaterialPageRoute(builder: (context) => const ForgotPasswordScreen()),
+                      MaterialPageRoute(
+                          builder: (context) =>
+                              ForgotPasswordScreen(authService: _authService)),
                     );
                   },
-                  child: const Text('Forgot Password?', style: TextStyle(color: AppColors.accent)),
+                  child: const Text('Forgot Password?',
+                      style: TextStyle(color: AppColors.accent)),
                 ),
               ),
               const SizedBox(height: 24),
@@ -153,7 +202,8 @@ class _LoginScreenState extends State<LoginScreen> {
                   backgroundColor: AppColors.accent,
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12)),
                 ),
                 child: _isSubmitting
                     ? const SizedBox(
@@ -167,19 +217,35 @@ class _LoginScreenState extends State<LoginScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Text("Don't have an account? ", style: TextStyle(color: AppColors.textSecondary)),
+                  const Text("Don't have an account? ",
+                      style: TextStyle(color: AppColors.textSecondary)),
                   GestureDetector(
                     onTap: () {
                       Navigator.push(
                         context,
                         MaterialPageRoute(
-                          builder: (context) => RegisterScreen(authService: _authService),
+                          builder: (context) =>
+                              RegisterScreen(authService: _authService),
                         ),
                       );
                     },
-                    child: const Text('Sign Up', style: TextStyle(color: AppColors.accent, fontWeight: FontWeight.bold)),
+                    child: const Text('Sign Up',
+                        style: TextStyle(
+                            color: AppColors.accent,
+                            fontWeight: FontWeight.bold)),
                   ),
                 ],
+              ),
+              const SizedBox(height: 16),
+              Center(
+                child: TextButton.icon(
+                  onPressed: _configureServerUrl,
+                  icon: const Icon(Icons.settings_ethernet, size: 16),
+                  label: const Text('Server URL'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.textMuted,
+                  ),
+                ),
               ),
             ],
           ),

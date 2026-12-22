@@ -4,10 +4,7 @@ import 'dart:convert';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
-const _defaultApiBaseUrl = String.fromEnvironment(
-  'API_BASE_URL',
-  defaultValue: 'http://127.0.0.1:8000',
-);
+import 'api_config.dart';
 
 abstract interface class RefreshTokenStore {
   Future<String?> read();
@@ -48,7 +45,8 @@ class AuthenticatedUser {
     final email = json['email'];
     final fullName = json['full_name'];
     if (id is! String || email is! String || fullName is! String) {
-      throw const AuthApiException('The server returned an invalid user profile.');
+      throw const AuthApiException(
+          'The server returned an invalid user profile.');
     }
     return AuthenticatedUser(id: id, email: email, fullName: fullName);
   }
@@ -71,20 +69,32 @@ class AuthService {
     String? apiBaseUrl,
   })  : _client = client ?? http.Client(),
         _tokenStore = tokenStore ?? SecureRefreshTokenStore(),
-        _apiBaseUrl = (apiBaseUrl ?? _defaultApiBaseUrl).replaceFirst(
-          RegExp(r'/+$'),
-          '',
-        );
+        _apiBaseUrlOverride = apiBaseUrl?.replaceFirst(RegExp(r'/+$'), '');
 
   static final AuthService instance = AuthService();
 
   final http.Client _client;
   final RefreshTokenStore _tokenStore;
-  final String _apiBaseUrl;
+  final String? _apiBaseUrlOverride;
   String? _accessToken;
   AuthenticatedUser? currentUser;
 
+  String get _apiBaseUrl => _apiBaseUrlOverride ?? ApiConfig.baseUrl;
+
   String? get accessToken => _accessToken;
+
+  Future<bool> refreshAccessToken() async {
+    try {
+      await _refreshStoredToken();
+      return true;
+    } on AuthApiException catch (error) {
+      if (error.statusCode == 401) {
+        await _clearLocalSession();
+        return false;
+      }
+      rethrow;
+    }
+  }
 
   Future<AuthenticatedUser> register({
     required String fullName,
@@ -145,6 +155,24 @@ class AuthService {
     await _clearLocalSession();
   }
 
+  Future<void> requestPasswordReset({required String email}) async {
+    await _post('/api/v1/auth/forgot-password', {
+      'email': email.trim(),
+    });
+  }
+
+  Future<void> resetPassword({
+    required String email,
+    required String code,
+    required String newPassword,
+  }) async {
+    await _post('/api/v1/auth/reset-password', {
+      'email': email.trim(),
+      'code': code.trim(),
+      'new_password': newPassword,
+    });
+  }
+
   Future<http.Response> _post(String path, Map<String, Object?> body) async {
     try {
       final response = await _client
@@ -160,7 +188,8 @@ class AuthService {
       _ensureSuccess(response);
       return response;
     } on TimeoutException {
-      throw const AuthApiException('The server took too long to respond. Try again.');
+      throw const AuthApiException(
+          'The server took too long to respond. Try again.');
     } on http.ClientException {
       throw const AuthApiException(
         'Could not reach the server. Check your connection and try again.',
@@ -178,7 +207,8 @@ class AuthService {
       _ensureSuccess(response);
       return response;
     } on TimeoutException {
-      throw const AuthApiException('The server took too long to respond. Try again.');
+      throw const AuthApiException(
+          'The server took too long to respond. Try again.');
     } on http.ClientException {
       throw const AuthApiException(
         'Could not reach the server. Check your connection and try again.',
@@ -192,7 +222,8 @@ class AuthService {
     final message = switch (response.statusCode) {
       401 => 'Email or password is incorrect, or the session has expired.',
       409 => 'An account with this email already exists.',
-      422 => 'Check your details. Passwords must contain at least 12 characters.',
+      422 =>
+        'Check your details. Passwords must contain at least 12 characters.',
       >= 500 => 'The service is temporarily unavailable. Try again later.',
       _ => 'The request could not be completed. Try again.',
     };
@@ -216,7 +247,8 @@ class AuthService {
     final accessToken = response['access_token'];
     final refreshToken = response['refresh_token'];
     if (accessToken is! String || refreshToken is! String) {
-      throw const AuthApiException('The server returned invalid sign-in tokens.');
+      throw const AuthApiException(
+          'The server returned invalid sign-in tokens.');
     }
     await _tokenStore.write(refreshToken);
     _accessToken = accessToken;
@@ -225,7 +257,8 @@ class AuthService {
   Future<void> _refreshStoredToken() async {
     final refreshToken = await _tokenStore.read();
     if (refreshToken == null) {
-      throw const AuthApiException('Your session has expired.', statusCode: 401);
+      throw const AuthApiException('Your session has expired.',
+          statusCode: 401);
     }
     final response = await _post('/api/v1/auth/refresh', {
       'refresh_token': refreshToken,

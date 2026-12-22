@@ -62,6 +62,20 @@ def list_medications(
     ]
 
 
+@router.get("/reminders", response_model=list[ReminderResponse])
+def list_reminders(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
+    db: DatabaseSession,
+) -> list[ReminderResponse]:
+    user = _require_user(credentials, db)
+    reminders = db.scalars(
+        select(Reminder)
+        .where(Reminder.user_id == user.id, Reminder.deleted_at.is_(None))
+        .order_by(Reminder.time_of_day)
+    ).all()
+    return [_reminder_response(reminder) for reminder in reminders]
+
+
 @router.post("/{medication_id}/reminders", response_model=ReminderResponse, status_code=201)
 def create_reminder(
     medication_id: UUID,

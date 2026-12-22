@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../models/app_notification.dart';
+import '../models/reminder_time.dart';
 import '../services/auth_service.dart';
+import '../services/health_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_logo.dart';
 import 'notifications_screen.dart';
@@ -11,13 +13,11 @@ import 'prescription/add_prescription_sheet.dart';
 class _AssistantMessage {
   final String title;
   final String text;
-  final String question; // goes into the ask box when "Explore" is tapped
   final int tabIndex; // which bottom tab the pointer aims at (0 to 3)
 
   const _AssistantMessage({
     required this.title,
     required this.text,
-    required this.question,
     required this.tabIndex,
   });
 }
@@ -39,9 +39,16 @@ class _TailPainter extends CustomPainter {
 }
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, this.authService});
+  const HomeScreen({
+    super.key,
+    this.authService,
+    this.api,
+    this.onTabSelected,
+  });
 
   final AuthService? authService;
+  final HealthApiService? api;
+  final ValueChanged<int>? onTabSelected;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -51,37 +58,151 @@ class _HomeScreenState extends State<HomeScreen> {
   // Makes sure the assistant popup shows only once per app session
   static bool _assistantShown = false;
 
-  final TextEditingController _controller = TextEditingController();
+  late final HealthApiService _api =
+      widget.api ?? HealthApiService(authService: widget.authService);
+  List<Map<String, dynamic>> _dashboardDocuments = [];
+  List<Map<String, dynamic>> _dashboardMedications = [];
+  List<Map<String, dynamic>> _dashboardReminders = [];
+  Map<String, dynamic> _dashboardProfile = {};
+  List<AppNotification> _notifications = [];
+  bool _dashboardLoaded = false;
   int _tipIndex = 0;
 
-  // TODO: replace these mock notifications with real reminders from the API later
-  final List<AppNotification> _notifications = [
-    AppNotification(
-      title: 'Medication reminder',
-      body: 'Amoxicillin 500mg is due at 2:00 PM.',
-      timeLabel: 'Today · 2:00 PM',
-      icon: Icons.alarm,
+  // TODO: replace these static tips with tips from the API later
+  static const List<String> _tips = [
+    'Finish the full course of antibiotics, even if you feel better, unless your doctor tells you to stop.',
+    'Keep a list of your medicines and allergies on your phone, so it is ready for any doctor visit.',
+    'Taking your medicine at the same time each day makes it much easier to remember.',
+    'Store most medicines in a cool, dry place. A steamy bathroom is not the best spot.',
+    'Never share your prescription with someone else, even if they have the same symptoms.',
+  ];
+
+  // TODO: replace these static messages with messages from the API later
+  static const List<_AssistantMessage> _assistantMessages = [
+    _AssistantMessage(
+      title: 'Review your reminders',
+      text: 'Your medication reminders are available in the Medications tab.',
+      tabIndex: 2, // Meds tab
     ),
-    AppNotification(
-      title: 'Medication reminder',
-      body: 'Amoxicillin 500mg is due at 8:00 AM.',
-      timeLabel: 'Today · 8:00 AM',
-      icon: Icons.alarm,
-      read: true,
+    _AssistantMessage(
+      title: 'Got a new prescription?',
+      text:
+          'Upload a prescription, confirm its details, then request an explanation in English or Amharic.',
+      tabIndex: 1, // Documents tab
     ),
-    AppNotification(
-      title: 'Prescription needs your review',
-      body: 'Prescription — Nov 20 is waiting to be confirmed.',
-      timeLabel: 'Yesterday',
-      icon: Icons.description_outlined,
-    ),
-    AppNotification(
+    _AssistantMessage(
       title: 'Complete your health profile',
-      body: 'Add your allergies to get safer explanations.',
-      timeLabel: '2 days ago',
-      icon: Icons.person_outline,
+      text:
+          'Add your allergies and emergency contact details in your health profile.',
+      tabIndex: 3, // Profile tab
     ),
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDashboard();
+
+    // Show the assistant popup shortly after the home page opens
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      Future.delayed(const Duration(milliseconds: 900), () {
+        if (!mounted || _assistantShown) return;
+        _assistantShown = true;
+        _showAssistant();
+      });
+    });
+  }
+
+  Future<void> _loadDashboard() async {
+    try {
+      final data = await Future.wait<Object>([
+        _api.listDocuments(),
+        _api.listMedications(),
+        _api.listReminders(),
+        _api.getHealthProfile(),
+      ]);
+      if (!mounted) return;
+      final documentResponse = data[0] as Map<String, dynamic>;
+      final docs =
+          (documentResponse['documents'] as List).cast<Map<String, dynamic>>();
+      final meds = data[1] as List<Map<String, dynamic>>;
+      final reminders = data[2] as List<Map<String, dynamic>>;
+      final profile = data[3] as Map<String, dynamic>;
+
+      setState(() {
+        _dashboardDocuments = docs;
+        _dashboardMedications = meds;
+        _dashboardReminders = reminders;
+        _dashboardProfile = profile;
+        _notifications = _buildNotifications(docs, meds, reminders, profile);
+        _dashboardLoaded = true;
+      });
+    } on HealthApiException {
+      if (mounted) {
+        setState(() => _dashboardLoaded = true);
+      }
+    }
+  }
+
+  List<AppNotification> _buildNotifications(
+    List<Map<String, dynamic>> docs,
+    List<Map<String, dynamic>> meds,
+    List<Map<String, dynamic>> reminders,
+    Map<String, dynamic> profile,
+  ) {
+    final items = <AppNotification>[];
+    final medNames = <String, String>{
+      for (final med in meds)
+        if (med['id'] != null)
+          med['id'].toString(): med['name']?.toString() ?? 'Medication',
+    };
+
+    for (final reminder in reminders) {
+      if (reminder['is_enabled'] == false) continue;
+      final medName =
+          medNames[reminder['medication_id']?.toString()] ?? 'Medication';
+      final time = ReminderTime.parseApiTime(
+        reminder['time_of_day']?.toString(),
+      );
+      items.add(
+        AppNotification(
+          title: 'Medication reminder',
+          body: '$medName reminder scheduled.',
+          timeLabel:
+              '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}',
+          icon: Icons.alarm,
+        ),
+      );
+    }
+
+    for (final doc in docs) {
+      if (doc['status'] == 'failed') {
+        items.add(
+          AppNotification(
+            title: 'Document could not be read',
+            body:
+                '${doc['original_filename'] ?? 'Prescription'} needs a clearer photo or retry.',
+            timeLabel: 'Documents',
+            icon: Icons.description_outlined,
+          ),
+        );
+      }
+    }
+
+    final allergies = profile['allergies'];
+    if (allergies is! List || allergies.isEmpty) {
+      items.add(
+        AppNotification(
+          title: 'Complete your health profile',
+          body: 'Add your allergies and emergency contact in Profile.',
+          timeLabel: 'Profile',
+          icon: Icons.person_outline,
+        ),
+      );
+    }
+
+    return items;
+  }
 
   int get _unreadCount => _notifications.where((n) => !n.read).length;
 
@@ -95,69 +216,6 @@ class _HomeScreenState extends State<HomeScreen> {
       // Refresh the bell badge after notifications were read
       if (mounted) setState(() {});
     });
-  }
-
-  // TODO: replace these mock tips with tips from the API later
-  static const List<String> _tips = [
-    'Finish the full course of antibiotics, even if you feel better, unless your doctor tells you to stop.',
-    'Keep a list of your medicines and allergies on your phone, so it is ready for any doctor visit.',
-    'Taking your medicine at the same time each day makes it much easier to remember.',
-    'Store most medicines in a cool, dry place. A steamy bathroom is not the best spot.',
-    'Never share your prescription with someone else, even if they have the same symptoms.',
-  ];
-
-  // TODO: replace these mock messages with messages from the API later
-  static const List<_AssistantMessage> _assistantMessages = [
-    _AssistantMessage(
-      title: 'Your next dose is coming up',
-      text:
-          'Your next medication is due at 8:00 PM. Want to explore what it is for and how to take it?',
-      question: 'What is my next medication for and how should I take it?',
-      tabIndex: 2, // Meds tab
-    ),
-    _AssistantMessage(
-      title: 'Got a new prescription?',
-      text:
-          'Take a photo of it and I will explain it in plain English or Amharic. Want to explore how?',
-      question: 'How do I add a prescription and get it explained?',
-      tabIndex: 1, // Documents tab
-    ),
-    _AssistantMessage(
-      title: 'Complete your health profile',
-      text:
-          'Adding your allergies helps me give you safer explanations. Want to explore why it matters?',
-      question: 'Why should I add my allergies to my health profile?',
-      tabIndex: 3, // Profile tab
-    ),
-  ];
-
-  @override
-  void initState() {
-    super.initState();
-    _controller.addListener(() => setState(() {}));
-
-    // Show the assistant popup shortly after the home page opens
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      Future.delayed(const Duration(milliseconds: 900), () {
-        if (!mounted || _assistantShown) return;
-        _assistantShown = true;
-        _showAssistant();
-      });
-    });
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  bool get _hasText => _controller.text.trim().isNotEmpty;
-
-  void _showMessage(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
   }
 
   // ---------- Assistant popup (Flo style) ----------
@@ -188,7 +246,8 @@ class _HomeScreenState extends State<HomeScreen> {
       transitionBuilder: (context, animation, secondaryAnimation, child) {
         // Fade in smoothly, and "pop" with a small bounce
         final fade = CurvedAnimation(parent: animation, curve: Curves.easeOut);
-        final pop = CurvedAnimation(parent: animation, curve: Curves.easeOutBack);
+        final pop =
+            CurvedAnimation(parent: animation, curve: Curves.easeOutBack);
         return FadeTransition(
           opacity: fade,
           child: ScaleTransition(
@@ -319,11 +378,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: ElevatedButton(
                     onPressed: () {
                       Navigator.pop(dialogContext);
-                      // Put the related question into the ask box
-                      _controller.text = message.question;
-                      _controller.selection = TextSelection.fromPosition(
-                        TextPosition(offset: _controller.text.length),
-                      );
+                      widget.onTabSelected?.call(message.tabIndex);
                     },
                     style: ElevatedButton.styleFrom(
                       backgroundColor: AppColors.accent,
@@ -364,75 +419,85 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // ---------- Add a prescription (camera / gallery) ----------
 
-  void _showAddSheet() => showAddPrescriptionSheet(context);
+  void _showAddSheet() => showAddPrescriptionSheet(
+        context,
+        api: _api,
+        onComplete: _loadDashboard,
+      );
 
   // ---------- Page ----------
 
   @override
   Widget build(BuildContext context) {
-    final fullName =
-      (widget.authService ?? AuthService.instance).currentUser?.fullName.trim();
+    final fullName = (widget.authService ?? AuthService.instance)
+        .currentUser
+        ?.fullName
+        .trim();
     final firstName = fullName == null || fullName.isEmpty
-      ? 'there'
-      : fullName.split(RegExp(r'\s+')).first;
+        ? 'there'
+        : fullName.split(RegExp(r'\s+')).first;
 
     return Scaffold(
-      body: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _buildHeader(),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Welcome
-                  Center(
-                    child: Text(
-                      'Welcome, $firstName!',
+      body: RefreshIndicator(
+        onRefresh: _loadDashboard,
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildHeader(),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Welcome
+                    Center(
+                      child: Text(
+                        'Welcome, $firstName!',
+                        style: const TextStyle(
+                          fontSize: 26,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    const Center(
+                      child: Text(
+                        'How can we help you today?',
+                        style: TextStyle(
+                          fontSize: 14,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+
+                    // Confirmed-record explanation shortcut
+                    _buildAskBox(),
+                    const SizedBox(height: 28),
+
+                    // Your Updates
+                    const Text(
+                      'Your Updates',
                       style: TextStyle(
-                        fontSize: 26,
+                        fontSize: 18,
                         fontWeight: FontWeight.w600,
                         color: AppColors.textPrimary,
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 4),
-                  const Center(
-                    child: Text(
-                      'How can we help you today?',
-                      style: TextStyle(
-                        fontSize: 14,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
+                    const SizedBox(height: 12),
+                    _buildUpdatesCard(),
+                    const SizedBox(height: 28),
 
-                  // AI search box
-                  _buildAskBox(),
-                  const SizedBox(height: 28),
-
-                  // Your Updates
-                  const Text(
-                    'Your Updates',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  _buildUpdatesCard(),
-                  const SizedBox(height: 28),
-
-                  // Health tip
-                  _buildTipCard(),
-                ],
+                    // Health tip
+                    _buildTipCard(),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -479,14 +544,14 @@ class _HomeScreenState extends State<HomeScreen> {
                       top: 6,
                       child: IgnorePointer(
                         child: Container(
-                          constraints: const BoxConstraints(
-                              minWidth: 18, minHeight: 18),
+                          constraints:
+                              const BoxConstraints(minWidth: 18, minHeight: 18),
                           padding: const EdgeInsets.symmetric(horizontal: 4),
                           decoration: BoxDecoration(
                             color: const Color(0xFFEF4444),
                             borderRadius: BorderRadius.circular(9),
-                            border: Border.all(
-                                color: AppColors.accent, width: 1.5),
+                            border:
+                                Border.all(color: AppColors.accent, width: 1.5),
                           ),
                           alignment: Alignment.center,
                           child: Text(
@@ -514,7 +579,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // Claude-style input: text on top, + on the left, mic and send on the right
+  // Opens Documents for confirmed-record explanations or uploads a prescription
   Widget _buildAskBox() {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 14, 12, 10),
@@ -534,12 +599,11 @@ class _HomeScreenState extends State<HomeScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           TextField(
-            controller: _controller,
-            minLines: 1,
-            maxLines: 5,
+            readOnly: true,
+            onTap: () => widget.onTabSelected?.call(1),
             style: const TextStyle(fontSize: 16, color: AppColors.textPrimary),
             decoration: const InputDecoration(
-              hintText: 'Ask about your records...',
+              hintText: 'Open a confirmed record for an explanation',
               hintStyle: TextStyle(color: AppColors.textMuted),
               border: InputBorder.none,
               isDense: true,
@@ -549,7 +613,7 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(height: 8),
           Row(
             children: [
-              // Add file
+              // Add prescription
               InkWell(
                 onTap: _showAddSheet,
                 customBorder: const CircleBorder(),
@@ -565,34 +629,21 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
               const Spacer(),
-              // Voice
-              IconButton(
-                onPressed: () => _showMessage('Voice input coming soon'),
-                icon: const Icon(Icons.mic_none,
-                    size: 26, color: AppColors.textSecondary),
-              ),
-              const SizedBox(width: 4),
-              // Send
+              // Open Documents
               InkWell(
-                onTap: _hasText
-                    ? () {
-                        // TODO: send the question to the AI API
-                        _showMessage('AI answers coming soon');
-                        _controller.clear();
-                      }
-                    : null,
+                onTap: () => widget.onTabSelected?.call(1),
                 customBorder: const CircleBorder(),
                 child: Container(
                   width: 38,
                   height: 38,
-                  decoration: BoxDecoration(
+                  decoration: const BoxDecoration(
                     shape: BoxShape.circle,
-                    color: _hasText ? AppColors.accent : AppColors.iconBubble,
+                    color: AppColors.accent,
                   ),
-                  child: Icon(
-                    Icons.arrow_upward,
+                  child: const Icon(
+                    Icons.arrow_forward,
                     size: 20,
-                    color: _hasText ? Colors.white : AppColors.textMuted,
+                    color: Colors.white,
                   ),
                 ),
               ),
@@ -604,7 +655,13 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildUpdatesCard() {
-    // TODO: replace these mock updates with real ones from the API later
+    final allergyCount = (_dashboardProfile['allergies'] is List)
+        ? (_dashboardProfile['allergies'] as List).length
+        : 0;
+    final activeReminders = _dashboardReminders
+        .where((reminder) => reminder['is_enabled'] != false)
+        .length;
+
     return Container(
       decoration: BoxDecoration(
         color: AppColors.cardBackground,
@@ -615,34 +672,47 @@ class _HomeScreenState extends State<HomeScreen> {
         children: [
           _buildUpdateRow(
             Icons.description_outlined,
-            'Your prescription was read and explained. Tap to review it.',
+            _dashboardLoaded
+                ? '${_dashboardDocuments.length} saved documents'
+                : 'Loading your documents…',
+            onTap: () => widget.onTabSelected?.call(1),
           ),
           const Divider(height: 1, color: AppColors.cardBorder),
           _buildUpdateRow(
-            Icons.alarm,
-            'Reminder: your next medication is due at 8:00 PM.',
+            Icons.medication_outlined,
+            _dashboardLoaded
+                ? '${_dashboardMedications.length} medications · $activeReminders active reminders'
+                : 'Loading your medications…',
+            onTap: () => widget.onTabSelected?.call(2),
           ),
           const Divider(height: 1, color: AppColors.cardBorder),
           _buildUpdateRow(
             Icons.person_outline,
-            'Add your allergies to complete your health profile.',
+            _dashboardLoaded
+                ? (allergyCount == 0
+                    ? 'Add your allergies to complete your health profile.'
+                    : '$allergyCount allergies saved in your health profile.')
+                : 'Loading your health profile…',
+            onTap: () => widget.onTabSelected?.call(3),
           ),
           const Divider(height: 1, color: AppColors.cardBorder),
           InkWell(
             onTap: _openNotifications,
             borderRadius:
                 const BorderRadius.vertical(bottom: Radius.circular(14)),
-            child: const Padding(
-              padding: EdgeInsets.symmetric(vertical: 14),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 14),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.notifications_none,
+                  const Icon(Icons.notifications_none,
                       size: 20, color: AppColors.accent),
-                  SizedBox(width: 8),
+                  const SizedBox(width: 8),
                   Text(
-                    'View all (3)',
-                    style: TextStyle(
+                    _notifications.isEmpty
+                        ? 'Notifications'
+                        : 'View all (${_notifications.length})',
+                    style: const TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w600,
                       color: AppColors.accent,
@@ -657,32 +727,38 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildUpdateRow(IconData icon, String text) {
-    return Padding(
-      padding: const EdgeInsets.all(16),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: const BoxDecoration(
-              color: AppColors.accentSoft,
-              shape: BoxShape.circle,
+  Widget _buildUpdateRow(IconData icon, String text, {VoidCallback? onTap}) {
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: const BoxDecoration(
+                color: AppColors.accentSoft,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, size: 20, color: AppColors.accent),
             ),
-            child: Icon(icon, size: 20, color: AppColors.accent),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              text,
-              style: const TextStyle(
-                fontSize: 14,
-                height: 1.4,
-                color: AppColors.textPrimary,
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                text,
+                style: const TextStyle(
+                  fontSize: 14,
+                  height: 1.4,
+                  color: AppColors.textPrimary,
+                ),
               ),
             ),
-          ),
-        ],
+            if (onTap != null)
+              const Icon(Icons.chevron_right,
+                  size: 18, color: AppColors.textMuted),
+          ],
+        ),
       ),
     );
   }
@@ -697,8 +773,8 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: const [
+          const Row(
+            children: [
               Icon(Icons.lightbulb_outline, color: AppColors.accentDark),
               SizedBox(width: 8),
               Text(
@@ -731,7 +807,8 @@ class _HomeScreenState extends State<HomeScreen> {
               },
               icon: const Icon(Icons.refresh, size: 18),
               label: const Text('Next tip'),
-              style: TextButton.styleFrom(foregroundColor: AppColors.accentDark),
+              style:
+                  TextButton.styleFrom(foregroundColor: AppColors.accentDark),
             ),
           ),
         ],

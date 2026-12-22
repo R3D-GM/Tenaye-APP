@@ -24,6 +24,12 @@ class Settings(BaseSettings):
     cors_allow_origin_regex: str | None = r"^http://(localhost|127\.0\.0\.1)(:\d+)?$"
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-2.5-flash"
+    password_reset_expire_minutes: int = Field(default=15, gt=0)
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = Field(default=587, gt=0)
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_from_email: str | None = None
 
     @field_validator("jwt_secret_key")
     @classmethod

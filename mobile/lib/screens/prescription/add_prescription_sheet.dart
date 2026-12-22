@@ -1,6 +1,8 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:image_picker/image_picker.dart';
+import '../../services/health_api_service.dart';
 import '../../theme/app_theme.dart';
 import 'prescription_preview_screen.dart';
 
@@ -9,7 +11,11 @@ final ImagePicker _picker = ImagePicker();
 /// Opens the "Add a prescription" bottom sheet.
 /// "Take a photo" opens the phone's camera and "Choose from gallery" opens
 /// the photo library. The phone asks for permission the first time.
-Future<void> showAddPrescriptionSheet(BuildContext context) {
+Future<void> showAddPrescriptionSheet(
+  BuildContext context, {
+  HealthApiService? api,
+  VoidCallback? onComplete,
+}) {
   return showModalBottomSheet<void>(
     context: context,
     backgroundColor: Colors.white,
@@ -47,19 +53,25 @@ Future<void> showAddPrescriptionSheet(BuildContext context) {
               _SheetOption(
                 icon: Icons.photo_camera_outlined,
                 label: 'Take a photo',
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  _pickPhoto(context, ImageSource.camera);
-                },
+                onTap: () => _pickPhoto(
+                  context,
+                  sheetContext,
+                  ImageSource.camera,
+                  api,
+                  onComplete,
+                ),
               ),
               const SizedBox(height: 10),
               _SheetOption(
                 icon: Icons.photo_library_outlined,
                 label: 'Choose from gallery',
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  _pickPhoto(context, ImageSource.gallery);
-                },
+                onTap: () => _pickPhoto(
+                  context,
+                  sheetContext,
+                  ImageSource.gallery,
+                  api,
+                  onComplete,
+                ),
               ),
               const SizedBox(height: 8),
               SizedBox(
@@ -84,41 +96,63 @@ Future<void> showAddPrescriptionSheet(BuildContext context) {
 }
 
 /// Opens the camera or the gallery, then shows the preview screen.
-Future<void> _pickPhoto(BuildContext context, ImageSource source) async {
+Future<void> _pickPhoto(
+  BuildContext context,
+  BuildContext sheetContext,
+  ImageSource source,
+  HealthApiService? api,
+  VoidCallback? onComplete,
+) async {
   final messenger = ScaffoldMessenger.of(context);
 
   try {
     final XFile? photo = await _picker.pickImage(
       source: source,
-      maxWidth: 2400,
-      imageQuality: 85,
+      maxWidth: kIsWeb ? null : 2400,
+      imageQuality: kIsWeb ? null : 85,
     );
+
+    if (sheetContext.mounted) {
+      Navigator.pop(sheetContext);
+    }
 
     // The person closed the camera or the gallery without choosing
     if (photo == null) return;
     if (!context.mounted) return;
 
-    Navigator.push(
+    await Navigator.push(
       context,
       MaterialPageRoute(
         builder: (_) => PrescriptionPreviewScreen(
           image: photo,
+          api: api,
+          onComplete: onComplete,
           // "Retake" goes back and opens the sheet again
-          onRetake: () => showAddPrescriptionSheet(context),
+          onRetake: () => showAddPrescriptionSheet(
+            context,
+            api: api,
+            onComplete: onComplete,
+          ),
         ),
       ),
     );
   } on PlatformException catch (error) {
+    if (sheetContext.mounted) {
+      Navigator.pop(sheetContext);
+    }
     messenger.showSnackBar(
       SnackBar(
         duration: const Duration(seconds: 5),
         content: Text(_errorMessage(source, error)),
       ),
     );
-  } catch (_) {
+  } catch (error) {
+    if (sheetContext.mounted) {
+      Navigator.pop(sheetContext);
+    }
     messenger.showSnackBar(
-      const SnackBar(
-        content: Text('Could not open the photo. Please try again.'),
+      SnackBar(
+        content: Text('Could not open the photo: $error'),
       ),
     );
   }

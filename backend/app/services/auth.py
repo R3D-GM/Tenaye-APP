@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
-from secrets import token_urlsafe
+from secrets import randbelow, token_urlsafe
 from uuid import UUID, uuid4
 
 import jwt
@@ -13,7 +13,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.models.auth import AuthSession, User
+from app.models.auth import AuthSession, PasswordResetToken, User
+from app.services.email import send_password_reset_email
 
 _password_hasher = PasswordHash.recommended()
 _dummy_password_hash = _password_hasher.hash(token_urlsafe(32))
@@ -195,3 +196,84 @@ def get_active_user(db: Session, access_token: str) -> User:
     if auth_session is None or user is None or not user.is_active:
         raise _unauthorized()
     return user
+
+
+def _hash_reset_code(user_id: UUID, code: str) -> str:
+    return sha256(f"{user_id}:{code}".encode()).hexdigest()
+
+
+def request_password_reset(db: Session, email: str) -> None:
+    normalized_email = str(email).strip().lower()
+    user = db.scalar(select(User).where(User.email == normalized_email))
+    if user is None or not user.is_active:
+        return
+
+    now = datetime.now(UTC)
+    code = f"{randbelow(1_000_000):06d}"
+    expires_at = now + timedelta(minutes=get_settings().password_reset_expire_minutes)
+
+    existing_tokens = db.scalars(
+        select(PasswordResetToken).where(
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.used_at.is_(None),
+        )
+    ).all()
+    for token in existing_tokens:
+        token.used_at = now
+
+    db.add(
+        PasswordResetToken(
+            user_id=user.id,
+            code_hash=_hash_reset_code(user.id, code),
+            expires_at=expires_at,
+        )
+    )
+    db.commit()
+    send_password_reset_email(user.email, code)
+
+
+def reset_password_with_code(
+    db: Session,
+    email: str,
+    code: str,
+    new_password: str,
+) -> None:
+    normalized_email = str(email).strip().lower()
+    user = db.scalar(select(User).where(User.email == normalized_email))
+    if user is None or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired reset code",
+        )
+
+    now = datetime.now(UTC)
+    expected_hash = _hash_reset_code(user.id, code.strip())
+    reset_token = db.scalar(
+        select(PasswordResetToken)
+        .where(
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.code_hash == expected_hash,
+            PasswordResetToken.used_at.is_(None),
+            PasswordResetToken.expires_at > now,
+        )
+        .order_by(PasswordResetToken.created_at.desc())
+    )
+    if reset_token is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired reset code",
+        )
+
+    user.password_hash = _password_hasher.hash(new_password)
+    reset_token.used_at = now
+
+    active_sessions = db.scalars(
+        select(AuthSession).where(
+            AuthSession.user_id == user.id,
+            AuthSession.revoked_at.is_(None),
+        )
+    ).all()
+    for session in active_sessions:
+        session.revoked_at = now
+
+    db.commit()

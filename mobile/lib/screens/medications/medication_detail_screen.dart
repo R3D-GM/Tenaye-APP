@@ -1,25 +1,36 @@
 import 'package:flutter/material.dart';
+
 import '../../models/prescription_record.dart';
 import '../../models/reminder_time.dart';
+import '../../services/health_api_service.dart';
+import '../../services/local_db.dart';
 import '../../theme/app_theme.dart';
 import '../prescription/confirmed_record_screen.dart';
 import 'edit_reminders_screen.dart';
 
 /// One medication: how to take it, its reminder times, and where it came from.
 class MedicationDetailScreen extends StatefulWidget {
+  final String? medicationId;
   final String name;
   final String frequency;
   final String duration;
+  final String instructions;
   final List<ReminderTime> reminders;
   final PrescriptionRecord? sourceRecord;
+  final HealthApiService? api;
+  final VoidCallback? onRemindersChanged;
 
   const MedicationDetailScreen({
     super.key,
+    this.medicationId,
     required this.name,
     required this.frequency,
     required this.duration,
+    this.instructions = '',
     required this.reminders,
     this.sourceRecord,
+    this.api,
+    this.onRemindersChanged,
   });
 
   @override
@@ -28,11 +39,28 @@ class MedicationDetailScreen extends StatefulWidget {
 
 class _MedicationDetailScreenState extends State<MedicationDetailScreen> {
   late List<ReminderTime> _reminders;
+  bool _takenToday = false;
 
   @override
   void initState() {
     super.initState();
     _reminders = List.of(widget.reminders);
+    _loadTaken();
+  }
+
+  Future<void> _loadTaken() async {
+    final medId = widget.medicationId;
+    if (medId == null || medId.isEmpty) return;
+    final taken = await LocalDb.instance.isMedicationTakenToday(medId);
+    if (mounted) setState(() => _takenToday = taken);
+  }
+
+  Future<void> _toggleTaken(bool value) async {
+    final medId = widget.medicationId;
+    if (medId == null || medId.isEmpty) return;
+    setState(() => _takenToday = value);
+    await LocalDb.instance.setMedicationTakenToday(medId, value);
+    widget.onRemindersChanged?.call();
   }
 
   Future<void> _editReminders() async {
@@ -40,15 +68,18 @@ class _MedicationDetailScreenState extends State<MedicationDetailScreen> {
       context,
       MaterialPageRoute(
         builder: (_) => EditRemindersScreen(
+          medicationId: widget.medicationId,
           medicationName: widget.name,
           initial: _reminders,
+          api: widget.api,
         ),
       ),
     );
     if (result == null || !mounted) return;
     setState(() => _reminders = result);
+    widget.onRemindersChanged?.call();
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Reminders saved (UI only for now)')),
+      const SnackBar(content: Text('Reminders saved.')),
     );
   }
 
@@ -75,11 +106,51 @@ class _MedicationDetailScreenState extends State<MedicationDetailScreen> {
             ),
             const SizedBox(height: 4),
             Text(
-              subtitle,
-              style: const TextStyle(
-                  fontSize: 14, color: AppColors.textSecondary),
+              subtitle.isEmpty ? 'From confirmed prescription' : subtitle,
+              style:
+                  const TextStyle(fontSize: 14, color: AppColors.textSecondary),
             ),
+            if (widget.instructions.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                widget.instructions,
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ],
             const SizedBox(height: 18),
+
+            if (widget.medicationId != null && widget.medicationId!.isNotEmpty)
+              Container(
+                margin: const EdgeInsets.only(bottom: 14),
+                decoration: BoxDecoration(
+                  color: AppColors.cardBackground,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: AppColors.cardBorder),
+                ),
+                child: SwitchListTile(
+                  title: const Text(
+                    'Taken today',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  subtitle: const Text(
+                    'Stored locally on this device',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                  value: _takenToday,
+                  activeColor: AppColors.accent,
+                  onChanged: _toggleTaken,
+                ),
+              ),
 
             // Reminders
             Container(
@@ -146,7 +217,10 @@ class _MedicationDetailScreenState extends State<MedicationDetailScreen> {
                     onTap: () => Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (_) => ConfirmedRecordScreen(record: source),
+                        builder: (_) => ConfirmedRecordScreen(
+                          record: source,
+                          api: widget.api,
+                        ),
                       ),
                     ),
                     child: const Padding(

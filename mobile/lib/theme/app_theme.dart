@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 class AppColors {
   // Brand colors
   static const Color accent = Color(0xFF0F766E); // A professional teal
-  static const Color accentDark = Color(0xFF0B4F4A); // Deeper teal, for the "Ask about your records" card
+  static const Color accentDark =
+      Color(0xFF0B4F4A); // Deeper teal, for the "Ask about your records" card
   static const Color accentSoft = Color(0xFFCCFBF1); // Light teal background
 
   // Text colors
@@ -12,7 +13,8 @@ class AppColors {
   static const Color textMuted = Color(0xFF94A3B8); // Light gray
 
   // Backgrounds & Borders
-  static const Color background = Color(0xFFF8FAFC); // App-wide background (splash, scaffolds)
+  static const Color background =
+      Color(0xFFF8FAFC); // App-wide background (splash, scaffolds)
   static const Color cardBackground = Colors.white;
   static const Color cardBorder = Color(0xFFE2E8F0);
   static const Color iconBubble = Color(0xFFF1F5F9);

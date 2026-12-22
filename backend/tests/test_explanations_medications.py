@@ -149,5 +149,24 @@ def test_medication_and_reminder_crud(account: tuple[TestClient, str, dict[str, 
     assert created.status_code == 201
 
     reminder_id = created.json()["id"]
+
+    listed = client.get("/api/v1/medications/reminders", headers=headers)
+    assert listed.status_code == 200
+    assert any(item["id"] == reminder_id for item in listed.json())
+
+    updated = client.patch(
+        f"/api/v1/medications/reminders/{reminder_id}",
+        headers=headers,
+        json={"time_of_day": "09:30:00", "repeat_days": [1, 3, 5], "is_enabled": False},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["time_of_day"] == "09:30:00"
+    assert updated.json()["repeat_days"] == [1, 3, 5]
+    assert updated.json()["is_enabled"] is False
+
     deleted = client.delete(f"/api/v1/medications/reminders/{reminder_id}", headers=headers)
     assert deleted.status_code == 204
+
+    listed_after_delete = client.get("/api/v1/medications/reminders", headers=headers)
+    assert listed_after_delete.status_code == 200
+    assert all(item["id"] != reminder_id for item in listed_after_delete.json())

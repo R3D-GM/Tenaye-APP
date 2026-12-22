@@ -25,7 +25,8 @@ class MedicationCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
-        onTap: onTap ?? () {}, // TODO: navigate to the medication detail / reminders screen
+        onTap: onTap ??
+            () {}, // TODO: navigate to the medication detail / reminders screen
         child: Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
@@ -60,14 +61,16 @@ class MedicationCard extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       frequency,
-                      style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                      style: const TextStyle(
+                          fontSize: 12, color: AppColors.textSecondary),
                     ),
                   ],
                 ),
               ),
               if (nextTimeLabel != null)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
                   decoration: BoxDecoration(
                     color: AppColors.accentSoft,
                     borderRadius: BorderRadius.circular(999),
@@ -75,7 +78,9 @@ class MedicationCard extends StatelessWidget {
                   child: Text(
                     'next $nextTimeLabel',
                     style: const TextStyle(
-                        fontSize: 10.5, fontWeight: FontWeight.w600, color: AppColors.accent),
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.accent),
                   ),
                 ),
             ],

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import '../../theme/app_theme.dart';
 import 'review_confirm_screen.dart';
 import 'unreadable_document_screen.dart';
@@ -9,11 +10,16 @@ const bool kSimulateReadFailure = false;
 /// "Reading your prescription" loading screen.
 /// UI only: it waits 3 seconds, then opens the review screen
 /// (or the "couldn't read" screen when kSimulateReadFailure is true).
-/// TODO: replace the timer with the real call that reads the photo.
+/// TODO: upload [image] and read it with HealthApiService instead of the timer.
 class ReadingPrescriptionScreen extends StatefulWidget {
+  final XFile image;
   final VoidCallback onRetake;
 
-  const ReadingPrescriptionScreen({super.key, required this.onRetake});
+  const ReadingPrescriptionScreen({
+    super.key,
+    required this.image,
+    required this.onRetake,
+  });
 
   @override
   State<ReadingPrescriptionScreen> createState() =>

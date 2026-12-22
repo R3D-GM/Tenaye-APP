@@ -21,6 +21,9 @@ void main() {
       tokenStore: _MemoryRefreshTokenStore(),
     );
     await tester.pumpWidget(TenayeApp(authService: authService));
+
+    // The splash screen stays on screen for a few seconds
+    await tester.pump(const Duration(seconds: 4));
     await tester.pumpAndSettle();
 
     expect(find.text('Welcome Back'), findsOneWidget);

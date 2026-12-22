@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../models/app_notification.dart';
 import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_logo.dart';
+import 'notifications_screen.dart';
+import 'prescription/add_prescription_sheet.dart';
 
 /// One message the assistant popup can show.
 class _AssistantMessage {
@@ -50,6 +53,49 @@ class _HomeScreenState extends State<HomeScreen> {
 
   final TextEditingController _controller = TextEditingController();
   int _tipIndex = 0;
+
+  // TODO: replace these mock notifications with real reminders from the API later
+  final List<AppNotification> _notifications = [
+    AppNotification(
+      title: 'Medication reminder',
+      body: 'Amoxicillin 500mg is due at 2:00 PM.',
+      timeLabel: 'Today · 2:00 PM',
+      icon: Icons.alarm,
+    ),
+    AppNotification(
+      title: 'Medication reminder',
+      body: 'Amoxicillin 500mg is due at 8:00 AM.',
+      timeLabel: 'Today · 8:00 AM',
+      icon: Icons.alarm,
+      read: true,
+    ),
+    AppNotification(
+      title: 'Prescription needs your review',
+      body: 'Prescription — Nov 20 is waiting to be confirmed.',
+      timeLabel: 'Yesterday',
+      icon: Icons.description_outlined,
+    ),
+    AppNotification(
+      title: 'Complete your health profile',
+      body: 'Add your allergies to get safer explanations.',
+      timeLabel: '2 days ago',
+      icon: Icons.person_outline,
+    ),
+  ];
+
+  int get _unreadCount => _notifications.where((n) => !n.read).length;
+
+  void _openNotifications() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => NotificationsScreen(notifications: _notifications),
+      ),
+    ).then((_) {
+      // Refresh the bell badge after notifications were read
+      if (mounted) setState(() {});
+    });
+  }
 
   // TODO: replace these mock tips with tips from the API later
   static const List<String> _tips = [
@@ -316,54 +362,9 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // ---------- Add file menu ----------
+  // ---------- Add a prescription (camera / gallery) ----------
 
-  void _showAddSheet() {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (sheetContext) {
-        return SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const SizedBox(height: 8),
-              ListTile(
-                leading: const Icon(Icons.camera_alt_outlined,
-                    color: AppColors.accent),
-                title: const Text('Take a photo'),
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  _showMessage('Camera coming soon');
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.photo_library_outlined,
-                    color: AppColors.accent),
-                title: const Text('Choose from gallery'),
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  _showMessage('Gallery coming soon');
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.attach_file, color: AppColors.accent),
-                title: const Text('Upload a file'),
-                onTap: () {
-                  Navigator.pop(sheetContext);
-                  _showMessage('File upload coming soon');
-                },
-              ),
-              const SizedBox(height: 8),
-            ],
-          ),
-        );
-      },
-    );
-  }
+  void _showAddSheet() => showAddPrescriptionSheet(context);
 
   // ---------- Page ----------
 
@@ -437,8 +438,10 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // Teal top bar: app name on the left, logo on the right
+  // Teal top bar: app name on the left, bell and logo on the right
   Widget _buildHeader() {
+    final unread = _unreadCount;
+
     return Container(
       decoration: const BoxDecoration(
         color: AppColors.accent,
@@ -447,10 +450,10 @@ class _HomeScreenState extends State<HomeScreen> {
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+          padding: const EdgeInsets.fromLTRB(20, 12, 12, 16),
           child: Row(
-            children: const [
-              Text(
+            children: [
+              const Text(
                 'Tenaye',
                 style: TextStyle(
                   fontSize: 24,
@@ -458,8 +461,52 @@ class _HomeScreenState extends State<HomeScreen> {
                   color: Colors.white,
                 ),
               ),
-              Spacer(),
-              AppLogo(size: 48),
+              const Spacer(),
+
+              // Notification bell with a red badge for unread reminders
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  IconButton(
+                    tooltip: 'Notifications',
+                    onPressed: _openNotifications,
+                    icon: const Icon(Icons.notifications_none,
+                        size: 28, color: Colors.white),
+                  ),
+                  if (unread > 0)
+                    Positioned(
+                      right: 6,
+                      top: 6,
+                      child: IgnorePointer(
+                        child: Container(
+                          constraints: const BoxConstraints(
+                              minWidth: 18, minHeight: 18),
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFEF4444),
+                            borderRadius: BorderRadius.circular(9),
+                            border: Border.all(
+                                color: AppColors.accent, width: 1.5),
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            unread > 9 ? '9+' : '$unread',
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(width: 4),
+              const Padding(
+                padding: EdgeInsets.only(right: 8),
+                child: AppLogo(size: 48),
+              ),
             ],
           ),
         ),
@@ -582,7 +629,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           const Divider(height: 1, color: AppColors.cardBorder),
           InkWell(
-            onTap: () => _showMessage('All updates coming soon'),
+            onTap: _openNotifications,
             borderRadius:
                 const BorderRadius.vertical(bottom: Radius.circular(14)),
             child: const Padding(

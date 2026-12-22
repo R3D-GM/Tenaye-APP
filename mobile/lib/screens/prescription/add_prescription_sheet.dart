@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show PlatformException;
+import 'package:image_picker/image_picker.dart';
 import '../../theme/app_theme.dart';
 import 'prescription_preview_screen.dart';
 
+final ImagePicker _picker = ImagePicker();
+
 /// Opens the "Add a prescription" bottom sheet.
-/// Camera and gallery are UI only for now: both open the preview
-/// screen with a placeholder photo.
+/// "Take a photo" opens the phone's camera and "Choose from gallery" opens
+/// the photo library. The phone asks for permission the first time.
 Future<void> showAddPrescriptionSheet(BuildContext context) {
   return showModalBottomSheet<void>(
     context: context,
@@ -45,7 +49,7 @@ Future<void> showAddPrescriptionSheet(BuildContext context) {
                 label: 'Take a photo',
                 onTap: () {
                   Navigator.pop(sheetContext);
-                  _openPreview(context);
+                  _pickPhoto(context, ImageSource.camera);
                 },
               ),
               const SizedBox(height: 10),
@@ -54,7 +58,7 @@ Future<void> showAddPrescriptionSheet(BuildContext context) {
                 label: 'Choose from gallery',
                 onTap: () {
                   Navigator.pop(sheetContext);
-                  _openPreview(context);
+                  _pickPhoto(context, ImageSource.gallery);
                 },
               ),
               const SizedBox(height: 8),
@@ -79,16 +83,57 @@ Future<void> showAddPrescriptionSheet(BuildContext context) {
   );
 }
 
-void _openPreview(BuildContext context) {
-  Navigator.push(
-    context,
-    MaterialPageRoute(
-      builder: (_) => PrescriptionPreviewScreen(
-        // "Retake" goes back and opens the sheet again
-        onRetake: () => showAddPrescriptionSheet(context),
+/// Opens the camera or the gallery, then shows the preview screen.
+Future<void> _pickPhoto(BuildContext context, ImageSource source) async {
+  final messenger = ScaffoldMessenger.of(context);
+
+  try {
+    final XFile? photo = await _picker.pickImage(
+      source: source,
+      maxWidth: 2400,
+      imageQuality: 85,
+    );
+
+    // The person closed the camera or the gallery without choosing
+    if (photo == null) return;
+    if (!context.mounted) return;
+
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PrescriptionPreviewScreen(
+          image: photo,
+          // "Retake" goes back and opens the sheet again
+          onRetake: () => showAddPrescriptionSheet(context),
+        ),
       ),
-    ),
-  );
+    );
+  } on PlatformException catch (error) {
+    messenger.showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 5),
+        content: Text(_errorMessage(source, error)),
+      ),
+    );
+  } catch (_) {
+    messenger.showSnackBar(
+      const SnackBar(
+        content: Text('Could not open the photo. Please try again.'),
+      ),
+    );
+  }
+}
+
+String _errorMessage(ImageSource source, PlatformException error) {
+  final code = error.code.toLowerCase();
+  final denied = code.contains('denied') || code.contains('restricted');
+
+  if (denied) {
+    return source == ImageSource.camera
+        ? 'Tenaye needs camera access to take a photo. Please allow it in your phone\'s Settings.'
+        : 'Tenaye needs access to your photos. Please allow it in your phone\'s Settings.';
+  }
+  return 'Could not open the photo. Please try again.';
 }
 
 class _SheetOption extends StatelessWidget {

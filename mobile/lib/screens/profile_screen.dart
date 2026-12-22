@@ -1,26 +1,72 @@
 import 'package:flutter/material.dart';
 
 import '../services/auth_service.dart';
+import '../services/profile_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/profile_row.dart';
+import 'auth/health_profile_setup_screen.dart';
 
-/// Health profile values remain mock data until the profile API is implemented.
-class ProfileScreen extends StatelessWidget {
+class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key, this.authService});
 
   final AuthService? authService;
 
-  // --- Mock data — replace with real user data later ---
-  static const String name = 'Rediet Girma';
-  static const String email = 'rediet@email.com';
-  static const String bloodType = 'O+';
-  static const String allergies = 'Penicillin';
-  static const String emergencyContact = 'Hana · 091...';
-  static const String language = 'English';
+  @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen> {
+  late final ProfileService _profileService =
+      ProfileService(authService: widget.authService);
+
+  HealthProfileData? _profile;
+  String? _error;
+  bool _loading = true;
+
+  // Language stays mock data until language settings are implemented
+  static const String _language = 'English';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final profile = await _profileService.getProfile();
+      if (!mounted) return;
+      setState(() => _profile = profile);
+    } on ProfileApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _edit() async {
+    final saved = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => HealthProfileSetupScreen(
+          authService: widget.authService,
+          profileService: _profileService,
+          initial: _profile,
+          isEditing: true,
+        ),
+      ),
+    );
+    if (saved == true) _load();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final user = (authService ?? AuthService.instance).currentUser;
+    final user = (widget.authService ?? AuthService.instance).currentUser;
+
     return Scaffold(
       body: SafeArea(
         child: ListView(
@@ -36,11 +82,39 @@ class ProfileScreen extends StatelessWidget {
             ),
             const SizedBox(height: 20),
             _buildAvatarHeader(
-              user?.fullName ?? name,
-              user?.email ?? email,
+              user?.fullName ?? 'Your name',
+              user?.email ?? '',
             ),
-            const SizedBox(height: 20),
-            _buildInfoCard(),
+            const SizedBox(height: 24),
+
+            // Health information
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Health information',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                ),
+                if (_profile != null)
+                  TextButton(
+                    onPressed: _edit,
+                    child: const Text(
+                      'Edit',
+                      style: TextStyle(
+                        color: AppColors.accent,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            _buildHealthCard(),
             const SizedBox(height: 16),
             _buildSettingsCard(),
             const SizedBox(height: 20),
@@ -65,59 +139,146 @@ class ProfileScreen extends StatelessWidget {
           child: const Icon(Icons.person, color: AppColors.accent, size: 26),
         ),
         const SizedBox(width: 14),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              displayName,
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                displayName,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary,
+                ),
               ),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              displayEmail,
-              style: TextStyle(fontSize: 12.5, color: AppColors.textSecondary),
-            ),
-          ],
+              const SizedBox(height: 2),
+              Text(
+                displayEmail,
+                style: const TextStyle(
+                    fontSize: 12.5, color: AppColors.textSecondary),
+              ),
+            ],
+          ),
         ),
       ],
     );
   }
 
-  Widget _buildInfoCard() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      decoration: BoxDecoration(
+  BoxDecoration get _cardDecoration => BoxDecoration(
         color: AppColors.cardBackground,
         border: Border.all(color: AppColors.cardBorder),
         borderRadius: BorderRadius.circular(14),
+      );
+
+  Widget _buildHealthCard() {
+    if (_loading) {
+      return Container(
+        padding: const EdgeInsets.symmetric(vertical: 36),
+        decoration: _cardDecoration,
+        child: const Center(
+          child: CircularProgressIndicator(color: AppColors.accent),
+        ),
+      );
+    }
+
+    if (_error != null) {
+      return Container(
+        padding: const EdgeInsets.all(18),
+        decoration: _cardDecoration,
+        child: Column(
+          children: [
+            Text(
+              _error!,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: _load,
+              child: const Text('Try again',
+                  style: TextStyle(color: AppColors.accent)),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final profile = _profile ?? const HealthProfileData();
+    const notSet = 'Not set';
+
+    String join(List<String> items) => items.isEmpty ? notSet : items.join(', ');
+
+    String number(double? value, String unit) {
+      if (value == null) return notSet;
+      final text = value == value.roundToDouble()
+          ? value.toStringAsFixed(0)
+          : value.toString();
+      return '$text $unit';
+    }
+
+    String dateOfBirth() {
+      final parsed = profile.dateOfBirth == null
+          ? null
+          : DateTime.tryParse(profile.dateOfBirth!);
+      return parsed == null ? notSet : HealthProfileData.formatDate(parsed);
+    }
+
+    String contact() {
+      final parts = [profile.emergencyContactName, profile.emergencyContactPhone]
+          .whereType<String>()
+          .map((part) => part.trim())
+          .where((part) => part.isNotEmpty)
+          .toList();
+      return parts.isEmpty ? notSet : parts.join(' · ');
+    }
+
+    final relation = profile.emergencyContactRelation?.trim() ?? '';
+
+    final rows = <Widget>[
+      ProfileRow(
+          label: 'Blood type', value: profile.bloodType ?? notSet, onTap: _edit),
+      ProfileRow(label: 'Allergies', value: join(profile.allergies), onTap: _edit),
+      ProfileRow(
+          label: 'Existing conditions',
+          value: join(profile.conditions),
+          onTap: _edit),
+      ProfileRow(label: 'Emergency contact', value: contact(), onTap: _edit),
+      if (relation.isNotEmpty)
+        ProfileRow(label: 'Relationship', value: relation, onTap: _edit),
+      ProfileRow(label: 'Date of birth', value: dateOfBirth(), onTap: _edit),
+      ProfileRow(
+        label: 'Gender',
+        value: HealthProfileData.genderLabels[profile.gender] ?? notSet,
+        onTap: _edit,
       ),
-      child: Column(
-        children: const [
-          ProfileRow(label: 'Blood type', value: bloodType),
-          Divider(height: 1, color: AppColors.cardBorder),
-          ProfileRow(label: 'Allergies', value: allergies),
-          Divider(height: 1, color: AppColors.cardBorder),
-          ProfileRow(label: 'Emergency contact', value: emergencyContact),
-        ],
-      ),
+      ProfileRow(
+          label: 'Height', value: number(profile.heightCm, 'cm'), onTap: _edit),
+      ProfileRow(
+          label: 'Weight', value: number(profile.weightKg, 'kg'), onTap: _edit),
+    ];
+
+    final children = <Widget>[];
+    for (var i = 0; i < rows.length; i++) {
+      if (i > 0) {
+        children.add(const Divider(height: 1, color: AppColors.cardBorder));
+      }
+      children.add(rows[i]);
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: _cardDecoration,
+      child: Column(children: children),
     );
   }
 
   Widget _buildSettingsCard() {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14),
-      decoration: BoxDecoration(
-        color: AppColors.cardBackground,
-        border: Border.all(color: AppColors.cardBorder),
-        borderRadius: BorderRadius.circular(14),
-      ),
+      decoration: _cardDecoration,
       child: Column(
         children: [
-          const ProfileRow(label: 'Language', value: language),
+          const ProfileRow(label: 'Language', value: _language),
           const Divider(height: 1, color: AppColors.cardBorder),
           _buildNotificationsRow(),
         ],
@@ -150,7 +311,7 @@ class ProfileScreen extends StatelessWidget {
     return OutlinedButton(
       onPressed: () async {
         try {
-          await (authService ?? AuthService.instance).logout();
+          await (widget.authService ?? AuthService.instance).logout();
           if (!context.mounted) return;
           Navigator.of(context).pushNamedAndRemoveUntil('/login', (_) => false);
         } on AuthApiException catch (error) {

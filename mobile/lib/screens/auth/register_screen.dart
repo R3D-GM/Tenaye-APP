@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../services/auth_service.dart';
 import '../../theme/app_theme.dart';
-import '../main_layout.dart';
+import 'health_profile_setup_screen.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key, this.authService});
@@ -44,9 +44,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
         password: _passwordController.text,
       );
       if (!mounted) return;
+      // Step 2 of 2: the health profile, then Home
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute<void>(
-          builder: (_) => MainLayoutWrapper(authService: _authService),
+          builder: (_) => HealthProfileSetupScreen(authService: _authService),
         ),
         (_) => false,
       );

@@ -1,13 +1,34 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import '../../theme/app_theme.dart';
 import 'reading_prescription_screen.dart';
 
-/// Shows the photo the person took or picked, before it is read.
-/// UI only: the photo is a placeholder for now.
-class PrescriptionPreviewScreen extends StatelessWidget {
+/// Shows the real photo the person took or picked, before it is read.
+class PrescriptionPreviewScreen extends StatefulWidget {
+  final XFile image;
   final VoidCallback onRetake;
 
-  const PrescriptionPreviewScreen({super.key, required this.onRetake});
+  const PrescriptionPreviewScreen({
+    super.key,
+    required this.image,
+    required this.onRetake,
+  });
+
+  @override
+  State<PrescriptionPreviewScreen> createState() =>
+      _PrescriptionPreviewScreenState();
+}
+
+class _PrescriptionPreviewScreenState extends State<PrescriptionPreviewScreen> {
+  late final Future<Uint8List> _bytes;
+
+  @override
+  void initState() {
+    super.initState();
+    _bytes = widget.image.readAsBytes();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -18,36 +39,38 @@ class PrescriptionPreviewScreen extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
           child: Column(
             children: [
-              // Placeholder photo
+              // The photo
               Expanded(
-                child: Container(
-                  width: double.infinity,
-                  decoration: BoxDecoration(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: Container(
+                    width: double.infinity,
                     color: AppColors.iconBubble,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: AppColors.cardBorder),
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: const [
-                      Icon(Icons.description_outlined,
-                          size: 56, color: AppColors.textMuted),
-                      SizedBox(height: 10),
-                      Text(
-                        'Prescription photo',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                      SizedBox(height: 2),
-                      Text(
-                        '(placeholder, UI only)',
-                        style: TextStyle(
-                            fontSize: 12, color: AppColors.textMuted),
-                      ),
-                    ],
+                    child: FutureBuilder<Uint8List>(
+                      future: _bytes,
+                      builder: (context, snapshot) {
+                        if (snapshot.hasError) {
+                          return const Center(
+                            child: Text(
+                              'Could not show this photo.',
+                              style: TextStyle(color: AppColors.textSecondary),
+                            ),
+                          );
+                        }
+                        if (!snapshot.hasData) {
+                          return const Center(
+                            child: CircularProgressIndicator(
+                                color: AppColors.accent),
+                          );
+                        }
+                        return InteractiveViewer(
+                          child: Image.memory(
+                            snapshot.data!,
+                            fit: BoxFit.contain,
+                          ),
+                        );
+                      },
+                    ),
                   ),
                 ),
               ),
@@ -77,7 +100,7 @@ class PrescriptionPreviewScreen extends StatelessWidget {
                     child: OutlinedButton(
                       onPressed: () {
                         Navigator.pop(context);
-                        onRetake();
+                        widget.onRetake();
                       },
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColors.accent,
@@ -98,8 +121,10 @@ class PrescriptionPreviewScreen extends StatelessWidget {
                         Navigator.pushReplacement(
                           context,
                           MaterialPageRoute(
-                            builder: (_) =>
-                                ReadingPrescriptionScreen(onRetake: onRetake),
+                            builder: (_) => ReadingPrescriptionScreen(
+                              image: widget.image,
+                              onRetake: widget.onRetake,
+                            ),
                           ),
                         );
                       },

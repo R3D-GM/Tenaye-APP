@@ -126,3 +126,30 @@ def test_sync_pull_returns_user_data(account: tuple[TestClient, str, dict[str, s
     assert any(item["id"] == str(doc_id) for item in body["documents"])
     assert any(item["id"] == str(rec_id) for item in body["records"])
     assert any(item["id"] == str(med_id) for item in body["medications"])
+
+
+def test_assistant_ask_uses_confirmed_context(
+    monkeypatch: pytest.MonkeyPatch,
+    account: tuple[TestClient, str, dict[str, str]],
+) -> None:
+    client, _, tokens = account
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+    captured: dict[str, object] = {}
+
+    def _fake_answer(**kwargs: object) -> str:
+        captured.update(kwargs)
+        return "Amoxicillin is an antibiotic. Finish the prescribed course."
+
+    monkeypatch.setattr("app.api.v1.assistant.answer_health_question", _fake_answer)
+
+    response = client.post(
+        "/api/v1/assistant/ask",
+        headers=headers,
+        json={"question": "What is my medicine for?", "language": "en"},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert "Amoxicillin" in body["answer"]
+    assert "not medical advice" in body["disclaimer"]
+    assert captured["question"] == "What is my medicine for?"
+    assert captured["language"] == "en"

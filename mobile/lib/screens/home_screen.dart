@@ -60,6 +60,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   late final HealthApiService _api =
       widget.api ?? HealthApiService(authService: widget.authService);
+  final TextEditingController _askController = TextEditingController();
+  final List<_ChatTurn> _chatHistory = [];
   List<Map<String, dynamic>> _dashboardDocuments = [];
   List<Map<String, dynamic>> _dashboardMedications = [];
   List<Map<String, dynamic>> _dashboardReminders = [];
@@ -101,6 +103,9 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _askController.addListener(() {
+      if (mounted) setState(() {});
+    });
     _loadDashboard();
 
     // Show the assistant popup shortly after the home page opens
@@ -111,6 +116,34 @@ class _HomeScreenState extends State<HomeScreen> {
         _showAssistant();
       });
     });
+  }
+
+  @override
+  void dispose() {
+    _askController.dispose();
+    super.dispose();
+  }
+
+  bool get _hasAskText => _askController.text.trim().isNotEmpty;
+
+  void _openAssistantChat({String? initialQuestion}) {
+    final question = initialQuestion?.trim() ?? '';
+    if (question.isNotEmpty) {
+      _askController.clear();
+    }
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => _AssistantChatSheet(
+        api: _api,
+        history: _chatHistory,
+        initialQuestion: question.isEmpty ? null : question,
+      ),
+    );
   }
 
   Future<void> _loadDashboard() async {
@@ -579,7 +612,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // Opens Documents for confirmed-record explanations or uploads a prescription
+  // Interactive AI assistant input: text on top, + on the left, send on the right
   Widget _buildAskBox() {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 14, 12, 10),
@@ -599,11 +632,18 @@ class _HomeScreenState extends State<HomeScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           TextField(
-            readOnly: true,
-            onTap: () => widget.onTabSelected?.call(1),
+            controller: _askController,
+            minLines: 1,
+            maxLines: 4,
+            textInputAction: TextInputAction.send,
+            onSubmitted: (value) {
+              if (value.trim().isNotEmpty) {
+                _openAssistantChat(initialQuestion: value);
+              }
+            },
             style: const TextStyle(fontSize: 16, color: AppColors.textPrimary),
             decoration: const InputDecoration(
-              hintText: 'Open a confirmed record for an explanation',
+              hintText: 'Ask about your prescriptions or health profile...',
               hintStyle: TextStyle(color: AppColors.textMuted),
               border: InputBorder.none,
               isDense: true,
@@ -628,22 +668,33 @@ class _HomeScreenState extends State<HomeScreen> {
                       size: 22, color: AppColors.textSecondary),
                 ),
               ),
+              const SizedBox(width: 8),
+              if (_chatHistory.isNotEmpty)
+                TextButton(
+                  onPressed: () => _openAssistantChat(),
+                  child: const Text('Open chat'),
+                ),
               const Spacer(),
-              // Open Documents
+              // Send question to AI assistant
               InkWell(
-                onTap: () => widget.onTabSelected?.call(1),
+                onTap: _hasAskText
+                    ? () => _openAssistantChat(
+                          initialQuestion: _askController.text,
+                        )
+                    : null,
                 customBorder: const CircleBorder(),
                 child: Container(
                   width: 38,
                   height: 38,
-                  decoration: const BoxDecoration(
+                  decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: AppColors.accent,
+                    color:
+                        _hasAskText ? AppColors.accent : AppColors.iconBubble,
                   ),
-                  child: const Icon(
-                    Icons.arrow_forward,
+                  child: Icon(
+                    Icons.arrow_upward,
                     size: 20,
-                    color: Colors.white,
+                    color: _hasAskText ? Colors.white : AppColors.textMuted,
                   ),
                 ),
               ),
@@ -813,6 +864,302 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _ChatTurn {
+  final String question;
+  String? answer;
+  String? disclaimer;
+  String? error;
+  bool loading;
+
+  _ChatTurn({
+    required this.question,
+  }) : loading = true;
+}
+
+class _AssistantChatSheet extends StatefulWidget {
+  const _AssistantChatSheet({
+    required this.api,
+    required this.history,
+    this.initialQuestion,
+  });
+
+  final HealthApiService api;
+  final List<_ChatTurn> history;
+  final String? initialQuestion;
+
+  @override
+  State<_AssistantChatSheet> createState() => _AssistantChatSheetState();
+}
+
+class _AssistantChatSheetState extends State<_AssistantChatSheet> {
+  final _inputController = TextEditingController();
+  final _scrollController = ScrollController();
+  String _language = 'auto';
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.initialQuestion != null &&
+        widget.initialQuestion!.trim().isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _send(widget.initialQuestion!);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _inputController.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send(String rawQuestion) async {
+    final question = rawQuestion.trim();
+    if (question.isEmpty) return;
+
+    _inputController.clear();
+    final turn = _ChatTurn(question: question);
+    setState(() => widget.history.add(turn));
+    _scrollToBottom();
+
+    try {
+      final result = await widget.api.askAssistant(
+        question: question,
+        language: _language,
+      );
+      if (!mounted) return;
+      setState(() {
+        turn.answer = result['answer']?.toString();
+        turn.disclaimer = result['disclaimer']?.toString();
+        turn.loading = false;
+      });
+    } on HealthApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        turn.error = error.message;
+        turn.loading = false;
+      });
+    }
+    _scrollToBottom();
+  }
+
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(
+          _scrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(bottom: bottomInset),
+        child: SizedBox(
+          height: MediaQuery.of(context).size.height * 0.78,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 12, 8),
+                child: Row(
+                  children: [
+                    const AppLogo(size: 30),
+                    const SizedBox(width: 10),
+                    const Expanded(
+                      child: Text(
+                        'Tenaye Assistant',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                    ),
+                    _langChip('auto', 'Auto'),
+                    const SizedBox(width: 4),
+                    _langChip('en', 'EN'),
+                    const SizedBox(width: 4),
+                    _langChip('am', 'አማ'),
+                    IconButton(
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1, color: AppColors.cardBorder),
+              Expanded(
+                child: widget.history.isEmpty
+                    ? const Center(
+                        child: Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Text(
+                            'Ask a question about your confirmed prescriptions, medications, or health profile.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ),
+                      )
+                    : ListView.builder(
+                        controller: _scrollController,
+                        padding: const EdgeInsets.all(16),
+                        itemCount: widget.history.length,
+                        itemBuilder: (context, index) {
+                          final turn = widget.history[index];
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: Container(
+                                  margin: const EdgeInsets.only(
+                                      left: 48, bottom: 10),
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.accent,
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
+                                  child: Text(
+                                    turn.question,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 14.5,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: Container(
+                                  margin: const EdgeInsets.only(
+                                      right: 32, bottom: 16),
+                                  padding: const EdgeInsets.all(14),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.iconBubble,
+                                    borderRadius: BorderRadius.circular(16),
+                                  ),
+                                  child: turn.loading
+                                      ? const Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            SizedBox(
+                                              width: 16,
+                                              height: 16,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                                color: AppColors.accent,
+                                              ),
+                                            ),
+                                            SizedBox(width: 10),
+                                            Text('Thinking…'),
+                                          ],
+                                        )
+                                      : turn.error != null
+                                          ? Text(
+                                              turn.error!,
+                                              style: const TextStyle(
+                                                  color: Colors.redAccent),
+                                            )
+                                          : Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  turn.answer ?? '',
+                                                  style: const TextStyle(
+                                                    fontSize: 14.5,
+                                                    height: 1.45,
+                                                    color:
+                                                        AppColors.textPrimary,
+                                                  ),
+                                                ),
+                                                if (turn.disclaimer !=
+                                                    null) ...[
+                                                  const SizedBox(height: 8),
+                                                  Text(
+                                                    turn.disclaimer!,
+                                                    style: const TextStyle(
+                                                      fontSize: 11.5,
+                                                      color: AppColors
+                                                          .textSecondary,
+                                                      fontStyle:
+                                                          FontStyle.italic,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ],
+                                            ),
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+              ),
+              const Divider(height: 1, color: AppColors.cardBorder),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 12, 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _inputController,
+                        textInputAction: TextInputAction.send,
+                        onSubmitted: _send,
+                        decoration: InputDecoration(
+                          hintText: 'Ask a follow-up question…',
+                          filled: true,
+                          fillColor: AppColors.background,
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 10),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(22),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton.filled(
+                      onPressed: () => _send(_inputController.text),
+                      style: IconButton.styleFrom(
+                        backgroundColor: AppColors.accent,
+                        foregroundColor: Colors.white,
+                      ),
+                      icon: const Icon(Icons.arrow_upward),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _langChip(String value, String label) {
+    final selected = _language == value;
+    return ChoiceChip(
+      label: Text(label, style: const TextStyle(fontSize: 11.5)),
+      selected: selected,
+      onSelected: (_) => setState(() => _language = value),
+      visualDensity: VisualDensity.compact,
+      selectedColor: AppColors.accentSoft,
     );
   }
 }

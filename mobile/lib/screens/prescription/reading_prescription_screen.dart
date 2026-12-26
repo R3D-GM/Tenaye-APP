@@ -35,6 +35,9 @@ class ReadingPrescriptionScreen extends StatefulWidget {
 class _ReadingPrescriptionScreenState extends State<ReadingPrescriptionScreen> {
   late final HealthApiService _api = widget.api ?? HealthApiService();
   String? _error;
+  String _stageTitle = 'Uploading your prescription…';
+  String _stageSubtitle = 'Sending photo securely (Step 1 of 3)';
+  double _progress = 0.25;
 
   @override
   void initState() {
@@ -57,12 +60,23 @@ class _ReadingPrescriptionScreenState extends State<ReadingPrescriptionScreen> {
     final filename =
         widget.image.name.isEmpty ? 'prescription.jpg' : widget.image.name;
     try {
+      setState(() {
+        _stageTitle = 'Uploading your prescription…';
+        _stageSubtitle = 'Sending photo securely (Step 1 of 3)';
+        _progress = 0.25;
+      });
       await _api.uploadDocument(
         documentId: documentId,
         bytes: bytes,
         filename: filename,
         mimeType: widget.image.mimeType,
       );
+      if (!mounted) return;
+      setState(() {
+        _stageTitle = 'Reading prescription text…';
+        _stageSubtitle = 'Extracting medications with AI (Step 2 of 3)';
+        _progress = 0.65;
+      });
       final document = await _api.processDocument(documentId);
       if (!mounted) return;
       if (document['status'] != 'processed' ||
@@ -75,6 +89,11 @@ class _ReadingPrescriptionScreenState extends State<ReadingPrescriptionScreen> {
         );
         return;
       }
+      setState(() {
+        _stageTitle = 'Preparing review…';
+        _stageSubtitle = 'Loading extracted fields (Step 3 of 3)';
+        _progress = 0.9;
+      });
       final recordJson = await _api.getRecordByDocument(documentId);
       if (!mounted) return;
       final record = PrescriptionRecord.fromDocumentAndRecord(
@@ -129,10 +148,10 @@ class _ReadingPrescriptionScreenState extends State<ReadingPrescriptionScreen> {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 40),
             child: _error == null
-                ? const Column(
+                ? Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      SizedBox(
+                      const SizedBox(
                         width: 56,
                         height: 56,
                         child: CircularProgressIndicator(
@@ -140,24 +159,30 @@ class _ReadingPrescriptionScreenState extends State<ReadingPrescriptionScreen> {
                           color: AppColors.accent,
                         ),
                       ),
-                      SizedBox(height: 28),
+                      const SizedBox(height: 28),
                       Text(
-                        'Reading your prescription',
+                        _stageTitle,
                         textAlign: TextAlign.center,
-                        style: TextStyle(
+                        style: const TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.w700,
                           color: AppColors.textPrimary,
                         ),
                       ),
-                      SizedBox(height: 8),
+                      const SizedBox(height: 8),
                       Text(
-                        'This usually takes a few seconds',
+                        _stageSubtitle,
                         textAlign: TextAlign.center,
-                        style: TextStyle(
+                        style: const TextStyle(
                           fontSize: 14,
                           color: AppColors.textSecondary,
                         ),
+                      ),
+                      const SizedBox(height: 18),
+                      LinearProgressIndicator(
+                        value: _progress,
+                        color: AppColors.accent,
+                        backgroundColor: AppColors.accentSoft,
                       ),
                     ],
                   )

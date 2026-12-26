@@ -234,6 +234,18 @@ class HealthApiService {
     return _decodeObject(response);
   }
 
+  Future<Map<String, dynamic>> askAssistant({
+    required String question,
+    String language = 'auto',
+  }) async {
+    final response = await _post(
+      '/api/v1/assistant/ask',
+      {'question': question, 'language': language},
+      timeout: const Duration(seconds: 45),
+    );
+    return _decodeObject(response);
+  }
+
   Future<bool> _tryRefreshSession() async {
     try {
       return await _authService.refreshAccessToken();

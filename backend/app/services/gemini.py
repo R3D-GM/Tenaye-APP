@@ -153,3 +153,81 @@ Confirmed record JSON:
     if not isinstance(text, str) or not text.strip():
         raise GeminiUnavailableError("Gemini returned an empty explanation")
     return text.strip()
+
+
+def answer_health_question(
+    *,
+    question: str,
+    profile: dict[str, Any] | None,
+    confirmed_records: list[dict[str, Any]],
+    medications: list[dict[str, Any]],
+    language: str = "auto",
+) -> str:
+    settings = get_settings()
+    if settings.gemini_api_key is None:
+        raise GeminiUnavailableError("GEMINI_API_KEY is not configured")
+
+    language_instruction = (
+        "Reply in simple Amharic."
+        if language == "am"
+        else (
+            "Reply in plain English."
+            if language == "en"
+            else "Reply in the same language as the user's question (English or simple Amharic)."
+        )
+    )
+
+    context_payload = {
+        "health_profile": profile or {},
+        "confirmed_medications": medications,
+        "confirmed_records": confirmed_records,
+    }
+
+    prompt = f"""
+You are Tenaye Assistant, a helpful, cautious health-records assistant.
+{language_instruction}
+Answer the user's question using ONLY the confirmed health profile, medications, and confirmed records below plus general, safe medication-literacy guidance.
+Rules:
+- Never diagnose a condition, prescribe or change dosages, or state that a lab result is normal or dangerous.
+- If information is missing from their confirmed records, say so clearly instead of guessing.
+- Keep the answer clear, concise, and easy to read (plain text only, no markdown).
+- Always remind the user to confirm medical decisions with a qualified doctor or pharmacist.
+
+User's confirmed context JSON:
+{json.dumps(context_payload, ensure_ascii=False)}
+
+User question:
+{question.strip()}
+"""
+
+    url = f"{GEMINI_API_BASE}/models/{settings.gemini_model}:generateContent"
+    headers = {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "x-goog-api-key": settings.gemini_api_key.get_secret_value(),
+    }
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {"temperature": 0.2},
+    }
+
+    try:
+        with httpx.Client(timeout=30.0) as client:
+            response = client.post(url, headers=headers, json=payload)
+    except httpx.TimeoutException as error:
+        raise GeminiUnavailableError("Gemini request timed out") from error
+    except httpx.HTTPError as error:
+        raise GeminiUnavailableError("Gemini request failed") from error
+
+    if response.status_code >= 400:
+        raise GeminiUnavailableError(f"Gemini returned HTTP {response.status_code}")
+
+    try:
+        body = response.json()
+        text = body["candidates"][0]["content"]["parts"][0]["text"]
+    except (KeyError, IndexError, TypeError) as error:
+        raise GeminiUnavailableError("Gemini returned an invalid response") from error
+
+    if not isinstance(text, str) or not text.strip():
+        raise GeminiUnavailableError("Gemini returned an empty answer")
+    return text.strip()

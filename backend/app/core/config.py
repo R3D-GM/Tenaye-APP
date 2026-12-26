@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     cors_allowed_origins: list[str] = Field(default_factory=list)
     cors_allow_origin_regex: str | None = r"^http://(localhost|127\.0\.0\.1)(:\d+)?$"
     gemini_api_key: SecretStr | None = None
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     password_reset_expire_minutes: int = Field(default=15, gt=0)
     smtp_host: str = "smtp.gmail.com"
     smtp_port: int = Field(default=587, gt=0)

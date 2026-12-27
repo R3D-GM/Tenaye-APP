@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.db.session import get_db
 from app.schemas.auth import (
+    ChangePasswordRequest,
     ForgotPasswordRequest,
     LoginRequest,
     RefreshRequest,
@@ -15,6 +16,8 @@ from app.schemas.auth import (
     UserResponse,
 )
 from app.services.auth import (
+    change_user_password,
+    delete_user_account,
     get_active_user,
     login_user,
     logout_user,
@@ -100,3 +103,41 @@ def reset_password(payload: ResetPasswordRequest, db: DatabaseSession) -> dict[s
         new_password=payload.new_password.get_secret_value(),
     )
     return {"message": "Password updated. You can now sign in."}
+
+
+@router.post("/change-password")
+def change_password(
+    payload: ChangePasswordRequest,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
+    db: DatabaseSession,
+) -> dict[str, str]:
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Not authenticated",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    user = get_active_user(db, credentials.credentials)
+    change_user_password(
+        db,
+        user=user,
+        current_password=payload.current_password.get_secret_value(),
+        new_password=payload.new_password.get_secret_value(),
+    )
+    return {"message": "Password changed successfully."}
+
+
+@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
+def delete_me(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
+    db: DatabaseSession,
+) -> Response:
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Not authenticated",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    user = get_active_user(db, credentials.credentials)
+    delete_user_account(db, user)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

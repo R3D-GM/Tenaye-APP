@@ -8,6 +8,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 
 import '../models/app_notification.dart';
 import '../models/reminder_time.dart';
+import '../services/app_preferences.dart';
 import '../services/auth_service.dart';
 import '../services/health_api_service.dart';
 import '../theme/app_theme.dart';
@@ -98,7 +99,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final FlutterTts _tts = FlutterTts();
 
   final List<_ChatTurn> _chatHistory = [];
-  String _chatLanguage = 'auto';
+  String _chatLanguage = AppPreferences.language == 'am' ? 'am' : 'auto';
   Uint8List? _attachedImageBytes;
   String? _attachedImageMime;
   String? _attachedImageName;

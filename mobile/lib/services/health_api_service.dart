@@ -38,6 +38,11 @@ class HealthApiService {
     return {'documents': _decodeList(response)};
   }
 
+  Future<Uint8List> getDocumentFileBytes(String documentId) async {
+    final response = await _get('/api/v1/documents/$documentId/file');
+    return response.bodyBytes;
+  }
+
   Future<Map<String, dynamic>> uploadDocument({
     required String documentId,
     required Uint8List bytes,

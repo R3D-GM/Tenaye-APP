@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../services/app_preferences.dart';
 import '../services/auth_service.dart';
 import '../services/local_db.dart';
 import '../services/notification_service.dart';
@@ -27,14 +28,187 @@ class _ProfileScreenState extends State<ProfileScreen> {
   bool _loading = true;
   bool _notificationsEnabled = true;
 
-  // Language stays mock data until language settings are implemented
-  static const String _language = 'English';
-
   @override
   void initState() {
     super.initState();
     _load();
     _loadNotificationPref();
+  }
+
+  Future<void> _pickLanguage() async {
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: const Text('Default AI language'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(dialogContext, 'en'),
+            child: const Text('English'),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(dialogContext, 'am'),
+            child: const Text('አማርኛ (Amharic)'),
+          ),
+        ],
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    await AppPreferences.setLanguage(chosen);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _editFaydaId() async {
+    final controller = TextEditingController(text: AppPreferences.faydaId);
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Fayda ID (reference)'),
+        content: TextField(
+          controller: controller,
+          decoration: const InputDecoration(
+            labelText: 'Fayda ID',
+            hintText: 'Optional reference number (stored locally)',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, controller.text),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (saved == null || !mounted) return;
+    await AppPreferences.setFaydaId(saved);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _changePassword() async {
+    final currentCtrl = TextEditingController();
+    final nextCtrl = TextEditingController();
+    String? dialogError;
+    var submitting = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Change password'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: currentCtrl,
+                obscureText: true,
+                decoration:
+                    const InputDecoration(labelText: 'Current password'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: nextCtrl,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'New password (12+ characters)',
+                ),
+              ),
+              if (dialogError != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  dialogError!,
+                  style: const TextStyle(color: Colors.redAccent, fontSize: 13),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: submitting ? null : () => Navigator.pop(dialogContext),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: submitting
+                  ? null
+                  : () async {
+                      if (currentCtrl.text.isEmpty ||
+                          nextCtrl.text.length < 12) {
+                        setDialogState(() {
+                          dialogError =
+                              'Enter your current password and a 12+ character new password.';
+                        });
+                        return;
+                      }
+                      setDialogState(() {
+                        submitting = true;
+                        dialogError = null;
+                      });
+                      try {
+                        await (widget.authService ?? AuthService.instance)
+                            .changePassword(
+                          currentPassword: currentCtrl.text,
+                          newPassword: nextCtrl.text,
+                        );
+                        if (!dialogContext.mounted) return;
+                        Navigator.pop(dialogContext);
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(this.context).showSnackBar(
+                          const SnackBar(content: Text('Password updated.')),
+                        );
+                      } on AuthApiException catch (error) {
+                        setDialogState(() {
+                          submitting = false;
+                          dialogError = error.message;
+                        });
+                      }
+                    },
+              child: Text(submitting ? 'Saving…' : 'Update'),
+            ),
+          ],
+        ),
+      ),
+    );
+    currentCtrl.dispose();
+    nextCtrl.dispose();
+  }
+
+  Future<void> _deleteAccount() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete account?'),
+        content: const Text(
+          'This permanently deletes your account, health profile, documents, medications, and reminders. This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    try {
+      await (widget.authService ?? AuthService.instance).deleteAccount();
+      await LocalDb.instance.clearAll();
+      await AppPreferences.clear();
+      if (!mounted) return;
+      Navigator.of(context).pushNamedAndRemoveUntil('/login', (_) => false);
+    } on AuthApiException catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.message)));
+    }
   }
 
   Future<void> _loadNotificationPref() async {
@@ -161,6 +335,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
             _buildSettingsCard(),
             const SizedBox(height: 20),
             _buildLogoutButton(context),
+            const SizedBox(height: 10),
+            TextButton(
+              onPressed: _deleteAccount,
+              style: TextButton.styleFrom(foregroundColor: Colors.redAccent),
+              child: const Text('Delete account'),
+            ),
           ],
         ),
       ),
@@ -322,12 +502,29 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Widget _buildSettingsCard() {
+    final fayda = AppPreferences.faydaId;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14),
       decoration: _cardDecoration,
       child: Column(
         children: [
-          const ProfileRow(label: 'Language', value: _language),
+          ProfileRow(
+            label: 'Language',
+            value: AppPreferences.languageLabel,
+            onTap: _pickLanguage,
+          ),
+          const Divider(height: 1, color: AppColors.cardBorder),
+          ProfileRow(
+            label: 'Fayda ID',
+            value: fayda.isEmpty ? 'Not set' : fayda,
+            onTap: _editFaydaId,
+          ),
+          const Divider(height: 1, color: AppColors.cardBorder),
+          ProfileRow(
+            label: 'Change password',
+            value: '',
+            onTap: _changePassword,
+          ),
           const Divider(height: 1, color: AppColors.cardBorder),
           _buildNotificationsRow(),
         ],

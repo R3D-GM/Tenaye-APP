@@ -119,13 +119,13 @@ Note: the Android emulator reaches your computer at `10.0.2.2` instead of `local
 ## Development status
 
 - [x] FastAPI health endpoint is available at `GET /health`.
-- [ ] Database models and migrations (pending the finalized data schema).
-- [ ] OCR provider selection and integration (pending the provider bake-off).
-- [ ] Authentication and health profile.
-- [ ] Upload, review, and confirm flow.
-- [ ] English and Amharic explanations.
-- [ ] Medications and offline reminders.
-- [ ] Offline sync.
+- [x] Database models and migrations.
+- [x] OCR provider selection and integration (PaddleOCR + Gemini extraction).
+- [x] Authentication (register, login, refresh, logout, forgot/reset password, change password, delete account) and health profile.
+- [x] Upload, review, confirm/reject flow, and original document viewer.
+- [x] English and Amharic explanations, AI assistant chat, voice mode, and AI health tips.
+- [x] Medications, reminders, local notifications, Emergency Health Card, and PDF export.
+- [x] Offline SQLite cache, pending uploads queue, review drafts, and `/api/v1/sync/pull`.
 
 
 ## Contributing

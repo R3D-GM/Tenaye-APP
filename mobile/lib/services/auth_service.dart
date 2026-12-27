@@ -173,6 +173,68 @@ class AuthService {
     });
   }
 
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    await _sendAuthorized(
+      (token) => _client.post(
+        Uri.parse('$_apiBaseUrl/api/v1/auth/change-password'),
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode({
+          'current_password': currentPassword,
+          'new_password': newPassword,
+        }),
+      ),
+    );
+  }
+
+  Future<void> deleteAccount() async {
+    await _sendAuthorized(
+      (token) => _client.delete(
+        Uri.parse('$_apiBaseUrl/api/v1/auth/me'),
+        headers: {
+          'Accept': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      ),
+    );
+    await _clearLocalSession();
+  }
+
+  Future<http.Response> _sendAuthorized(
+    Future<http.Response> Function(String token) request, {
+    bool retried = false,
+  }) async {
+    final token = _accessToken;
+    if (token == null || token.isEmpty) {
+      throw const AuthApiException('Sign in to continue.', statusCode: 401);
+    }
+    try {
+      final response =
+          await request(token).timeout(const Duration(seconds: 15));
+      if (response.statusCode == 401 && !retried) {
+        final refreshed = await refreshAccessToken();
+        if (refreshed) {
+          return await _sendAuthorized(request, retried: true);
+        }
+      }
+      _ensureSuccess(response);
+      return response;
+    } on TimeoutException {
+      throw const AuthApiException(
+          'The server took too long to respond. Try again.');
+    } on http.ClientException {
+      throw const AuthApiException(
+        'Could not reach the server. Check your connection and try again.',
+      );
+    }
+  }
+
   Future<http.Response> _post(String path, Map<String, Object?> body) async {
     try {
       final response = await _client
@@ -220,6 +282,8 @@ class AuthService {
     if (response.statusCode >= 200 && response.statusCode < 300) return;
 
     final message = switch (response.statusCode) {
+      400 => _extractDetail(response) ??
+          'The request could not be completed. Check your details.',
       401 => 'Email or password is incorrect, or the session has expired.',
       409 => 'An account with this email already exists.',
       422 =>
@@ -228,6 +292,16 @@ class AuthService {
       _ => 'The request could not be completed. Try again.',
     };
     throw AuthApiException(message, statusCode: response.statusCode);
+  }
+
+  String? _extractDetail(http.Response response) {
+    try {
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      if (decoded is Map && decoded['detail'] is String) {
+        return decoded['detail'] as String;
+      }
+    } catch (_) {}
+    return null;
   }
 
   Map<String, dynamic> _decodeObject(http.Response response) {

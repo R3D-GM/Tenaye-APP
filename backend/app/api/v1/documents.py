@@ -5,6 +5,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi.responses import FileResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -230,3 +231,29 @@ def get_document(
     if document is None:
         raise HTTPException(status_code=404, detail="Document not found")
     return _document_response(document)
+
+
+@router.get("/{document_id}/file")
+def get_document_file(
+    document_id: UUID,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
+    db: DatabaseSession,
+) -> FileResponse:
+    user = _require_user(credentials, db)
+    document = db.scalar(
+        select(Document).where(
+            Document.id == document_id,
+            Document.user_id == user.id,
+            Document.deleted_at.is_(None),
+        )
+    )
+    if document is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    file_path = Path(document.storage_key)
+    if not file_path.is_file():
+        raise HTTPException(status_code=404, detail="Document file not found")
+    return FileResponse(
+        path=file_path,
+        media_type=document.mime_type,
+        filename=document.original_filename,
+    )

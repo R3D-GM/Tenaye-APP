@@ -176,3 +176,33 @@ def test_assistant_tips_returns_curated_fallback(
     assert len(body["tips"]) >= 3
     assert "title" in body["tips"][0]
     assert "body" in body["tips"][0]
+
+
+def test_change_password_and_delete_account(
+    account: tuple[TestClient, str, dict[str, str]],
+) -> None:
+    client, email, tokens = account
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+    updated_password = "another super strong password"
+
+    changed = client.post(
+        "/api/v1/auth/change-password",
+        headers=headers,
+        json={"current_password": _PASSWORD, "new_password": updated_password},
+    )
+    assert changed.status_code == 200
+
+    login_new = client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": updated_password},
+    )
+    assert login_new.status_code == 200
+
+    deleted = client.delete("/api/v1/auth/me", headers=headers)
+    assert deleted.status_code == 204
+
+    login_after_delete = client.post(
+        "/api/v1/auth/login",
+        json={"email": email, "password": updated_password},
+    )
+    assert login_after_delete.status_code == 401

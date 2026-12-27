@@ -244,21 +244,42 @@ class HealthApiService {
     String language = 'auto',
     String? imageBase64,
     String? imageMimeType,
+    String? audioBase64,
+    String? audioMimeType,
+    List<Map<String, String>>? history,
+    bool speak = false,
   }) async {
     final body = <String, dynamic>{
       'question': question,
       'language': language,
+      'speak': speak,
     };
     if (imageBase64 != null && imageBase64.isNotEmpty) {
       body['image_base64'] = imageBase64;
       body['image_mime_type'] = imageMimeType ?? 'image/jpeg';
     }
+    if (audioBase64 != null && audioBase64.isNotEmpty) {
+      body['audio_base64'] = audioBase64;
+      body['audio_mime_type'] = audioMimeType ?? 'audio/mp4';
+    }
+    if (history != null && history.isNotEmpty) {
+      body['history'] = history;
+    }
     final response = await _post(
       '/api/v1/assistant/ask',
       body,
-      timeout: const Duration(seconds: 45),
+      timeout: const Duration(seconds: 60),
     );
     return _decodeObject(response);
+  }
+
+  Future<Uint8List> speakAssistant(String text) async {
+    final response = await _post(
+      '/api/v1/assistant/speak',
+      {'text': text},
+      timeout: const Duration(seconds: 45),
+    );
+    return response.bodyBytes;
   }
 
   Future<Map<String, dynamic>> getHealthTips() async {

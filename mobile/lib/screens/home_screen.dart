@@ -1,10 +1,13 @@
+import 'dart:async';
 import 'dart:convert';
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_tts/flutter_tts.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:speech_to_text/speech_to_text.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:record/record.dart';
 
 import '../models/app_notification.dart';
 import '../models/reminder_time.dart';
@@ -42,7 +45,7 @@ class _HealthTip {
 }
 
 class _ChatTurn {
-  final String question;
+  String question;
   final Uint8List? attachmentBytes;
   String? answer;
   String? disclaimer;
@@ -95,18 +98,19 @@ class _HomeScreenState extends State<HomeScreen> {
       widget.api ?? HealthApiService(authService: widget.authService);
   final TextEditingController _askController = TextEditingController();
   final ImagePicker _picker = ImagePicker();
-  final SpeechToText _speech = SpeechToText();
-  final FlutterTts _tts = FlutterTts();
+  final AudioRecorder _recorder = AudioRecorder();
+  final AudioPlayer _audioPlayer = AudioPlayer();
 
   final List<_ChatTurn> _chatHistory = [];
   String _chatLanguage = AppPreferences.language == 'am' ? 'am' : 'auto';
   Uint8List? _attachedImageBytes;
   String? _attachedImageMime;
   String? _attachedImageName;
-  bool _isListening = false;
+  bool _isRecording = false;
   bool _isSpeaking = false;
-  bool _voiceMode = false;
-  bool _speechAvailable = false;
+  StreamSubscription<Amplitude>? _ampSub;
+  bool _hasSpoken = false;
+  int _silentTicks = 0;
 
   List<Map<String, dynamic>> _dashboardDocuments = [];
   List<Map<String, dynamic>> _dashboardMedications = [];
@@ -170,7 +174,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _askController.addListener(() {
       if (mounted) setState(() {});
     });
-    _initTts();
+    _initAudioPlayer();
     _loadDashboard();
     _loadTips();
 
@@ -187,49 +191,53 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _askController.dispose();
-    if (_isListening) {
-      _speech.stop();
-    }
-    _tts.stop();
+    _ampSub?.cancel();
+    _recorder.dispose();
+    _audioPlayer.dispose();
     super.dispose();
   }
 
-  Future<void> _initTts() async {
+  void _initAudioPlayer() {
+    _audioPlayer.onPlayerComplete.listen((_) {
+      if (mounted) setState(() => _isSpeaking = false);
+    });
+  }
+
+  Future<void> _playWavBytes(Uint8List wavBytes) async {
     try {
-      await _tts.setSpeechRate(0.48);
-      await _tts.setPitch(1.0);
-      _tts.setCompletionHandler(() {
-        if (mounted) setState(() => _isSpeaking = false);
-      });
-      _tts.setCancelHandler(() {
-        if (mounted) setState(() => _isSpeaking = false);
-      });
-      _tts.setErrorHandler((_) {
-        if (mounted) setState(() => _isSpeaking = false);
-      });
-    } catch (_) {
-      // Ignore TTS init errors in headless tests.
+      await _audioPlayer.stop();
+      if (mounted) setState(() => _isSpeaking = true);
+      await _audioPlayer.play(BytesSource(wavBytes, mimeType: 'audio/wav'));
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _isSpeaking = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not play audio: $error')),
+      );
     }
   }
 
-  Future<void> _speak(String text, {String? languageCode}) async {
+  Future<void> _speak(String text) async {
     final cleaned = text.trim();
     if (cleaned.isEmpty) return;
     try {
-      await _tts.stop();
-      final isAmharic =
-          languageCode == 'am' || RegExp(r'[\u1200-\u137F]').hasMatch(cleaned);
-      await _tts.setLanguage(isAmharic ? 'am-ET' : 'en-US');
+      await _audioPlayer.stop();
       if (mounted) setState(() => _isSpeaking = true);
-      await _tts.speak(cleaned);
-    } catch (_) {
-      if (mounted) setState(() => _isSpeaking = false);
+      final wavBytes = await _api.speakAssistant(cleaned);
+      if (!mounted) return;
+      await _audioPlayer.play(BytesSource(wavBytes, mimeType: 'audio/wav'));
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _isSpeaking = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not play audio: $error')),
+      );
     }
   }
 
   Future<void> _stopSpeaking() async {
     try {
-      await _tts.stop();
+      await _audioPlayer.stop();
     } catch (_) {}
     if (mounted) setState(() => _isSpeaking = false);
   }
@@ -368,7 +376,7 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  // ---------- Voice Mode (speech_to_text + auto-send + TTS reply) ----------
+  // ---------- Gemini Voice Mode (record audio -> Gemini audio + Gemini TTS) ----------
 
   Future<void> _toggleVoice() async {
     if (_isSpeaking) {
@@ -376,71 +384,151 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
 
-    if (_isListening) {
-      await _speech.stop();
-      if (mounted) {
-        setState(() {
-          _isListening = false;
-          _voiceMode = false;
-        });
-      }
+    if (_isRecording) {
+      await _stopAndSendRecording();
       return;
     }
 
-    if (!_speechAvailable) {
-      _speechAvailable = await _speech.initialize(
-        onStatus: (status) {
-          if ((status == 'done' || status == 'notListening') && mounted) {
-            setState(() => _isListening = false);
-          }
-        },
-        onError: (error) {
-          if (!mounted) return;
-          setState(() {
-            _isListening = false;
-            _voiceMode = false;
-          });
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Voice input error: ${error.errorMsg}')),
-          );
-        },
-      );
-    }
-
-    if (!_speechAvailable) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Speech recognition is unavailable or microphone permission was denied.',
-          ),
-        ),
-      );
-      return;
-    }
-
-    setState(() {
-      _isListening = true;
-      _voiceMode = true;
-    });
-    await _speech.listen(
-      onResult: (result) {
+    try {
+      final hasPermission = await _recorder.hasPermission();
+      if (!hasPermission) {
         if (!mounted) return;
-        _askController.text = result.recognizedWords;
-        _askController.selection = TextSelection.fromPosition(
-          TextPosition(offset: _askController.text.length),
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Microphone permission is required for voice messages.',
+            ),
+          ),
         );
-        if (result.finalResult) {
-          final spoken = result.recognizedWords.trim();
-          setState(() => _isListening = false);
-          if (spoken.isNotEmpty) {
-            _sendQuestion(spoken, true);
-          } else {
-            setState(() => _voiceMode = false);
+        return;
+      }
+
+      String recordPath = 'tenaye_voice.webm';
+      if (!kIsWeb) {
+        final dir = await getTemporaryDirectory();
+        recordPath = p.join(
+          dir.path,
+          'tenaye_voice_${DateTime.now().millisecondsSinceEpoch}.m4a',
+        );
+      }
+
+      _hasSpoken = false;
+      _silentTicks = 0;
+      await _recorder.start(
+        const RecordConfig(
+          encoder: kIsWeb ? AudioEncoder.opus : AudioEncoder.aacLc,
+          bitRate: 64000,
+          sampleRate: 16000,
+        ),
+        path: recordPath,
+      );
+      if (mounted) setState(() => _isRecording = true);
+
+      await _ampSub?.cancel();
+      _ampSub = _recorder
+          .onAmplitudeChanged(const Duration(milliseconds: 250))
+          .listen((amp) {
+        if (!_isRecording) return;
+        if (amp.current > -35.0) {
+          _hasSpoken = true;
+          _silentTicks = 0;
+        } else if (_hasSpoken && amp.current < -42.0) {
+          _silentTicks += 1;
+          if (_silentTicks >= 6) {
+            _stopAndSendRecording();
           }
         }
-      },
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _isRecording = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not start recording: $error')),
+      );
+    }
+  }
+
+  Future<void> _stopAndSendRecording() async {
+    if (!_isRecording) return;
+    await _ampSub?.cancel();
+    _ampSub = null;
+    try {
+      final path = await _recorder.stop();
+      if (mounted) setState(() => _isRecording = false);
+      if (path == null || path.isEmpty) return;
+      final audioBytes = await XFile(path).readAsBytes();
+      if (audioBytes.isEmpty) return;
+      await _sendAudioQuestion(audioBytes);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _isRecording = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not send voice message: $error')),
+      );
+    }
+  }
+
+  List<Map<String, String>> _buildHistoryPayload() {
+    return _chatHistory
+        .where((t) => !t.loading && t.answer != null && t.answer!.isNotEmpty)
+        .map((t) => {'question': t.question, 'answer': t.answer!})
+        .toList();
+  }
+
+  Future<void> _sendAudioQuestion(Uint8List audioBytes) async {
+    await _stopSpeaking();
+    final historyPayload = _buildHistoryPayload();
+    final imageBytes = _attachedImageBytes;
+    final imageMime = _attachedImageMime;
+
+    final turn = _ChatTurn(
+      question: 'Voice message…',
+      attachmentBytes: imageBytes,
     );
+    setState(() {
+      _chatHistory.add(turn);
+      _attachedImageBytes = null;
+      _attachedImageMime = null;
+      _attachedImageName = null;
+    });
+
+    try {
+      final result = await _api.askAssistant(
+        question: '',
+        language: _chatLanguage,
+        imageBase64: imageBytes != null ? base64Encode(imageBytes) : null,
+        imageMimeType: imageMime,
+        audioBase64: base64Encode(audioBytes),
+        audioMimeType: kIsWeb ? 'audio/webm' : 'audio/mp4',
+        history: historyPayload,
+        speak: true,
+      );
+      if (!mounted) return;
+      final answer = result['answer']?.toString();
+      final transcript = result['transcript']?.toString();
+      final replyAudioB64 = result['audio_base64']?.toString();
+      setState(() {
+        if (transcript != null && transcript.isNotEmpty) {
+          turn.question = transcript;
+        } else {
+          turn.question = 'Voice message';
+        }
+        turn.answer = answer;
+        turn.disclaimer = result['disclaimer']?.toString();
+        turn.loading = false;
+      });
+      if (replyAudioB64 != null && replyAudioB64.isNotEmpty) {
+        await _playWavBytes(base64Decode(replyAudioB64));
+      } else if (answer != null && answer.isNotEmpty) {
+        await _speak(answer);
+      }
+    } on HealthApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        turn.error = error.message;
+        turn.loading = false;
+      });
+    }
   }
 
   // ---------- Attachment & Prescription Sheet ----------
@@ -559,12 +647,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // ---------- Inline AI Chat ----------
 
-  Future<void> _sendQuestion(
-      [String? overrideQuestion, bool speakReply = false]) async {
-    if (_isListening) {
-      await _speech.stop();
-      setState(() => _isListening = false);
-    }
+  Future<void> _sendQuestion([String? overrideQuestion]) async {
     await _stopSpeaking();
 
     final rawText = (overrideQuestion ?? _askController.text).trim();
@@ -574,10 +657,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
     final question =
         rawText.isNotEmpty ? rawText : 'Please explain what is in this photo.';
-    if (overrideQuestion == null || speakReply) {
+    if (overrideQuestion == null) {
       _askController.clear();
     }
 
+    final historyPayload = _buildHistoryPayload();
     final turn = _ChatTurn(
       question: question,
       attachmentBytes: imageBytes,
@@ -596,6 +680,7 @@ class _HomeScreenState extends State<HomeScreen> {
         language: _chatLanguage,
         imageBase64: imageBytes != null ? base64Encode(imageBytes) : null,
         imageMimeType: imageMime,
+        history: historyPayload,
       );
       if (!mounted) return;
       final answer = result['answer']?.toString();
@@ -604,15 +689,11 @@ class _HomeScreenState extends State<HomeScreen> {
         turn.disclaimer = result['disclaimer']?.toString();
         turn.loading = false;
       });
-      if ((speakReply || _voiceMode) && answer != null && answer.isNotEmpty) {
-        await _speak(answer, languageCode: _chatLanguage);
-      }
     } on HealthApiException catch (error) {
       if (!mounted) return;
       setState(() {
         turn.error = error.message;
         turn.loading = false;
-        _voiceMode = false;
       });
     }
   }
@@ -852,14 +933,8 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     const SizedBox(height: 20),
 
-                    // Inline chat thread (appears right here when chatting)
-                    if (_chatHistory.isNotEmpty) ...[
-                      _buildInlineChatThread(),
-                      const SizedBox(height: 12),
-                    ],
-
-                    // AI Ask box with attachment, voice, language & send
-                    _buildAskBox(),
+                    // Unified AI chatbot card (messages + input together)
+                    _buildChatbotCard(),
 
                     // Quick starter chips when chat is empty
                     if (_chatHistory.isEmpty) ...[
@@ -965,174 +1040,15 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildInlineChatThread() {
+  Widget _buildChatbotCard() {
+    final hasChat = _chatHistory.isNotEmpty;
     return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.cardBackground,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: AppColors.cardBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              const AppLogo(size: 24),
-              const SizedBox(width: 8),
-              const Expanded(
-                child: Text(
-                  'Tenaye Assistant',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-              ),
-              TextButton(
-                onPressed: () => setState(() => _chatHistory.clear()),
-                style: TextButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
-                  foregroundColor: AppColors.textSecondary,
-                ),
-                child: const Text('Clear'),
-              ),
-            ],
-          ),
-          const Divider(height: 12, color: AppColors.cardBorder),
-          for (final turn in _chatHistory) ...[
-            Align(
-              alignment: Alignment.centerRight,
-              child: Container(
-                margin: const EdgeInsets.only(left: 40, bottom: 8),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.accent,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    if (turn.attachmentBytes != null) ...[
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: Image.memory(
-                          turn.attachmentBytes!,
-                          height: 110,
-                          fit: BoxFit.cover,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                    ],
-                    Text(
-                      turn.question,
-                      style: const TextStyle(color: Colors.white, fontSize: 14),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Container(
-                margin: const EdgeInsets.only(right: 24, bottom: 12),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.iconBubble,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: turn.loading
-                    ? const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: AppColors.accent,
-                            ),
-                          ),
-                          SizedBox(width: 10),
-                          Text('Thinking…', style: TextStyle(fontSize: 13.5)),
-                        ],
-                      )
-                    : turn.error != null
-                        ? Text(
-                            turn.error!,
-                            style: const TextStyle(
-                                color: Colors.redAccent, fontSize: 13.5),
-                          )
-                        : Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                turn.answer ?? '',
-                                style: const TextStyle(
-                                  fontSize: 14,
-                                  height: 1.45,
-                                  color: AppColors.textPrimary,
-                                ),
-                              ),
-                              if (turn.disclaimer != null) ...[
-                                const SizedBox(height: 6),
-                                Row(
-                                  crossAxisAlignment: CrossAxisAlignment.center,
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        turn.disclaimer!,
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          color: AppColors.textSecondary,
-                                          fontStyle: FontStyle.italic,
-                                        ),
-                                      ),
-                                    ),
-                                    IconButton(
-                                      tooltip: _isSpeaking
-                                          ? 'Stop speaking'
-                                          : 'Listen',
-                                      visualDensity: VisualDensity.compact,
-                                      onPressed: () {
-                                        if (_isSpeaking) {
-                                          _stopSpeaking();
-                                        } else if (turn.answer != null) {
-                                          _speak(turn.answer!,
-                                              languageCode: _chatLanguage);
-                                        }
-                                      },
-                                      icon: Icon(
-                                        _isSpeaking
-                                            ? Icons.stop_circle_outlined
-                                            : Icons.volume_up_outlined,
-                                        size: 18,
-                                        color: AppColors.accent,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ],
-                          ),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildAskBox() {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 12, 12, 10),
       decoration: BoxDecoration(
         color: AppColors.cardBackground,
         borderRadius: BorderRadius.circular(24),
         border: Border.all(
-          color: _isListening ? AppColors.accent : AppColors.cardBorder,
-          width: _isListening ? 1.5 : 1,
+          color: _isRecording ? Colors.redAccent : AppColors.cardBorder,
+          width: _isRecording ? 1.5 : 1,
         ),
         boxShadow: const [
           BoxShadow(
@@ -1143,137 +1059,321 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (_attachedImageBytes != null) ...[
-            Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: AppColors.accentSoft,
-                borderRadius: BorderRadius.circular(12),
-              ),
+          if (hasChat) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 10, 4),
               child: Row(
-                mainAxisSize: MainAxisSize.min,
                 children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(6),
-                    child: Image.memory(
-                      _attachedImageBytes!,
-                      width: 28,
-                      height: 28,
-                      fit: BoxFit.cover,
-                    ),
-                  ),
+                  const AppLogo(size: 24),
                   const SizedBox(width: 8),
-                  Flexible(
+                  const Expanded(
                     child: Text(
-                      _attachedImageName ?? 'Photo attached',
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.accentDark,
+                      'Tenaye Assistant',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 4),
-                  InkWell(
-                    onTap: () => setState(() {
-                      _attachedImageBytes = null;
-                      _attachedImageMime = null;
-                      _attachedImageName = null;
-                    }),
-                    child: const Icon(Icons.close,
-                        size: 16, color: AppColors.accentDark),
+                  TextButton(
+                    onPressed: () => setState(() => _chatHistory.clear()),
+                    style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      foregroundColor: AppColors.textSecondary,
+                    ),
+                    child: const Text('Clear'),
                   ),
                 ],
               ),
             ),
-          ],
-          TextField(
-            controller: _askController,
-            minLines: 1,
-            maxLines: 4,
-            textInputAction: TextInputAction.send,
-            onSubmitted: (_) {
-              if (_canSend) _sendQuestion();
-            },
-            style: const TextStyle(fontSize: 16, color: AppColors.textPrimary),
-            decoration: InputDecoration(
-              hintText: _isListening
-                  ? 'Listening… speak now'
-                  : 'Ask about your records or attach a photo...',
-              hintStyle: TextStyle(
-                color: _isListening ? AppColors.accent : AppColors.textMuted,
+            const Divider(height: 1, color: AppColors.cardBorder),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 340),
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
+                children: [
+                  for (final turn in _chatHistory) ...[
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Container(
+                        margin: const EdgeInsets.only(left: 40, bottom: 8),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.accent,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            if (turn.attachmentBytes != null) ...[
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: Image.memory(
+                                  turn.attachmentBytes!,
+                                  height: 110,
+                                  fit: BoxFit.cover,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                            ],
+                            Text(
+                              turn.question,
+                              style: const TextStyle(
+                                  color: Colors.white, fontSize: 14),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Container(
+                        margin: const EdgeInsets.only(right: 24, bottom: 12),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.iconBubble,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: turn.loading
+                            ? const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: AppColors.accent,
+                                    ),
+                                  ),
+                                  SizedBox(width: 10),
+                                  Text('Thinking…',
+                                      style: TextStyle(fontSize: 13.5)),
+                                ],
+                              )
+                            : turn.error != null
+                                ? Text(
+                                    turn.error!,
+                                    style: const TextStyle(
+                                        color: Colors.redAccent,
+                                        fontSize: 13.5),
+                                  )
+                                : Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        turn.answer ?? '',
+                                        style: const TextStyle(
+                                          fontSize: 14,
+                                          height: 1.45,
+                                          color: AppColors.textPrimary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.center,
+                                        children: [
+                                          Expanded(
+                                            child: turn.disclaimer != null
+                                                ? Text(
+                                                    turn.disclaimer!,
+                                                    style: const TextStyle(
+                                                      fontSize: 11,
+                                                      color: AppColors
+                                                          .textSecondary,
+                                                      fontStyle:
+                                                          FontStyle.italic,
+                                                    ),
+                                                  )
+                                                : const SizedBox.shrink(),
+                                          ),
+                                          IconButton(
+                                            tooltip: _isSpeaking
+                                                ? 'Stop speaking'
+                                                : 'Listen',
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            onPressed: () {
+                                              if (_isSpeaking) {
+                                                _stopSpeaking();
+                                              } else if (turn.answer != null) {
+                                                _speak(turn.answer!);
+                                              }
+                                            },
+                                            icon: Icon(
+                                              _isSpeaking
+                                                  ? Icons.stop_circle_outlined
+                                                  : Icons.volume_up_outlined,
+                                              size: 18,
+                                              color: AppColors.accent,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
-              border: InputBorder.none,
-              isDense: true,
-              contentPadding: const EdgeInsets.symmetric(vertical: 6),
             ),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              // Attach photo or upload prescription
-              InkWell(
-                onTap: _showAttachmentMenu,
-                customBorder: const CircleBorder(),
-                child: Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: AppColors.cardBorder),
+            const Divider(height: 1, color: AppColors.cardBorder),
+          ],
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 12, 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (_attachedImageBytes != null) ...[
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: AppColors.accentSoft,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: Image.memory(
+                            _attachedImageBytes!,
+                            width: 28,
+                            height: 28,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            _attachedImageName ?? 'Photo attached',
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.accentDark,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        InkWell(
+                          onTap: () => setState(() {
+                            _attachedImageBytes = null;
+                            _attachedImageMime = null;
+                            _attachedImageName = null;
+                          }),
+                          child: const Icon(Icons.close,
+                              size: 16, color: AppColors.accentDark),
+                        ),
+                      ],
+                    ),
                   ),
-                  child: const Icon(Icons.add,
-                      size: 22, color: AppColors.textSecondary),
-                ),
-              ),
-              const SizedBox(width: 8),
-              // Language toggle pill
-              _langPill('auto', 'Auto'),
-              const SizedBox(width: 4),
-              _langPill('en', 'EN'),
-              const SizedBox(width: 4),
-              _langPill('am', 'አማ'),
-              const Spacer(),
-              // Voice Mode (speak -> auto-send -> AI speaks back)
-              IconButton(
-                tooltip: _isSpeaking
-                    ? 'Stop speaking'
-                    : (_isListening ? 'Stop listening' : 'Voice mode'),
-                onPressed: _toggleVoice,
-                icon: Icon(
-                  _isSpeaking
-                      ? Icons.stop_circle_outlined
-                      : (_isListening ? Icons.mic : Icons.mic_none),
-                  size: 24,
-                  color: (_isListening || _isSpeaking)
-                      ? Colors.redAccent
-                      : AppColors.textSecondary,
-                ),
-              ),
-              const SizedBox(width: 4),
-              // Send
-              InkWell(
-                onTap: _canSend ? () => _sendQuestion() : null,
-                customBorder: const CircleBorder(),
-                child: Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: _canSend ? AppColors.accent : AppColors.iconBubble,
-                  ),
-                  child: Icon(
-                    Icons.arrow_upward,
-                    size: 20,
-                    color: _canSend ? Colors.white : AppColors.textMuted,
+                ],
+                TextField(
+                  controller: _askController,
+                  minLines: 1,
+                  maxLines: 4,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: (_) {
+                    if (_canSend) _sendQuestion();
+                  },
+                  style: const TextStyle(
+                      fontSize: 16, color: AppColors.textPrimary),
+                  decoration: InputDecoration(
+                    hintText: _isRecording
+                        ? 'Listening… speak naturally (auto-sends on pause)'
+                        : (hasChat
+                            ? 'Reply or ask a follow-up...'
+                            : 'Ask about your records or attach a photo...'),
+                    hintStyle: TextStyle(
+                      color:
+                          _isRecording ? Colors.redAccent : AppColors.textMuted,
+                    ),
+                    border: InputBorder.none,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 6),
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    // Attach photo or upload prescription
+                    InkWell(
+                      onTap: _showAttachmentMenu,
+                      customBorder: const CircleBorder(),
+                      child: Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(color: AppColors.cardBorder),
+                        ),
+                        child: const Icon(Icons.add,
+                            size: 22, color: AppColors.textSecondary),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    // Language toggle pill
+                    _langPill('auto', 'Auto'),
+                    const SizedBox(width: 4),
+                    _langPill('en', 'EN'),
+                    const SizedBox(width: 4),
+                    _langPill('am', 'አማ'),
+                    const Spacer(),
+                    // Gemini Voice Mode (tap to record, tap again to send & hear reply)
+                    IconButton(
+                      tooltip: _isSpeaking
+                          ? 'Stop speaking'
+                          : (_isRecording
+                              ? 'Stop & send voice'
+                              : 'Voice message'),
+                      onPressed: _toggleVoice,
+                      icon: Icon(
+                        _isSpeaking
+                            ? Icons.stop_circle_outlined
+                            : (_isRecording
+                                ? Icons.stop_circle
+                                : Icons.mic_none),
+                        size: 24,
+                        color: (_isRecording || _isSpeaking)
+                            ? Colors.redAccent
+                            : AppColors.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    // Send
+                    InkWell(
+                      onTap: _canSend ? () => _sendQuestion() : null,
+                      customBorder: const CircleBorder(),
+                      child: Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: _canSend
+                              ? AppColors.accent
+                              : AppColors.iconBubble,
+                        ),
+                        child: Icon(
+                          Icons.arrow_upward,
+                          size: 20,
+                          color: _canSend ? Colors.white : AppColors.textMuted,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ],
       ),

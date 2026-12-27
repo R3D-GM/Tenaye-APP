@@ -136,9 +136,9 @@ def test_assistant_ask_uses_confirmed_context(
     headers = {"Authorization": f"Bearer {tokens['access_token']}"}
     captured: dict[str, object] = {}
 
-    def _fake_answer(**kwargs: object) -> str:
+    def _fake_answer(**kwargs: object) -> tuple[str, str | None, bool]:
         captured.update(kwargs)
-        return "Amoxicillin is an antibiotic. Finish the prescribed course."
+        return ("Amoxicillin is an antibiotic. Finish the prescribed course.", None, True)
 
     monkeypatch.setattr("app.api.v1.assistant.answer_health_question", _fake_answer)
 
@@ -153,6 +153,27 @@ def test_assistant_ask_uses_confirmed_context(
     assert "not medical advice" in body["disclaimer"]
     assert captured["question"] == "What is my medicine for?"
     assert captured["language"] == "en"
+
+
+def test_assistant_speak_returns_wav(
+    monkeypatch: pytest.MonkeyPatch,
+    account: tuple[TestClient, str, dict[str, str]],
+) -> None:
+    client, _, tokens = account
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+    monkeypatch.setattr(
+        "app.api.v1.assistant.synthesize_speech_wav",
+        lambda text: b"RIFFdemoWAVE",
+    )
+
+    response = client.post(
+        "/api/v1/assistant/speak",
+        headers=headers,
+        json={"text": "ሰላም"},
+    )
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "audio/wav"
+    assert response.content == b"RIFFdemoWAVE"
 
 
 def test_assistant_tips_returns_curated_fallback(

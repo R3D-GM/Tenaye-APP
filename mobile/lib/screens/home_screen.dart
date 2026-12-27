@@ -1,10 +1,12 @@
 import 'dart:convert';
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_tts/flutter_tts.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:speech_to_text/speech_to_text.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:record/record.dart';
 
 import '../models/app_notification.dart';
 import '../models/reminder_time.dart';
@@ -42,7 +44,7 @@ class _HealthTip {
 }
 
 class _ChatTurn {
-  final String question;
+  String question;
   final Uint8List? attachmentBytes;
   String? answer;
   String? disclaimer;
@@ -95,18 +97,16 @@ class _HomeScreenState extends State<HomeScreen> {
       widget.api ?? HealthApiService(authService: widget.authService);
   final TextEditingController _askController = TextEditingController();
   final ImagePicker _picker = ImagePicker();
-  final SpeechToText _speech = SpeechToText();
-  final FlutterTts _tts = FlutterTts();
+  final AudioRecorder _recorder = AudioRecorder();
+  final AudioPlayer _audioPlayer = AudioPlayer();
 
   final List<_ChatTurn> _chatHistory = [];
   String _chatLanguage = AppPreferences.language == 'am' ? 'am' : 'auto';
   Uint8List? _attachedImageBytes;
   String? _attachedImageMime;
   String? _attachedImageName;
-  bool _isListening = false;
+  bool _isRecording = false;
   bool _isSpeaking = false;
-  bool _voiceMode = false;
-  bool _speechAvailable = false;
 
   List<Map<String, dynamic>> _dashboardDocuments = [];
   List<Map<String, dynamic>> _dashboardMedications = [];
@@ -170,7 +170,7 @@ class _HomeScreenState extends State<HomeScreen> {
     _askController.addListener(() {
       if (mounted) setState(() {});
     });
-    _initTts();
+    _initAudioPlayer();
     _loadDashboard();
     _loadTips();
 
@@ -187,41 +187,26 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _askController.dispose();
-    if (_isListening) {
-      _speech.stop();
-    }
-    _tts.stop();
+    _recorder.dispose();
+    _audioPlayer.dispose();
     super.dispose();
   }
 
-  Future<void> _initTts() async {
-    try {
-      await _tts.setSpeechRate(0.48);
-      await _tts.setPitch(1.0);
-      _tts.setCompletionHandler(() {
-        if (mounted) setState(() => _isSpeaking = false);
-      });
-      _tts.setCancelHandler(() {
-        if (mounted) setState(() => _isSpeaking = false);
-      });
-      _tts.setErrorHandler((_) {
-        if (mounted) setState(() => _isSpeaking = false);
-      });
-    } catch (_) {
-      // Ignore TTS init errors in headless tests.
-    }
+  void _initAudioPlayer() {
+    _audioPlayer.onPlayerComplete.listen((_) {
+      if (mounted) setState(() => _isSpeaking = false);
+    });
   }
 
-  Future<void> _speak(String text, {String? languageCode}) async {
+  Future<void> _speak(String text) async {
     final cleaned = text.trim();
     if (cleaned.isEmpty) return;
     try {
-      await _tts.stop();
-      final isAmharic =
-          languageCode == 'am' || RegExp(r'[\u1200-\u137F]').hasMatch(cleaned);
-      await _tts.setLanguage(isAmharic ? 'am-ET' : 'en-US');
+      await _audioPlayer.stop();
       if (mounted) setState(() => _isSpeaking = true);
-      await _tts.speak(cleaned);
+      final wavBytes = await _api.speakAssistant(cleaned);
+      if (!mounted) return;
+      await _audioPlayer.play(BytesSource(wavBytes));
     } catch (_) {
       if (mounted) setState(() => _isSpeaking = false);
     }
@@ -229,7 +214,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _stopSpeaking() async {
     try {
-      await _tts.stop();
+      await _audioPlayer.stop();
     } catch (_) {}
     if (mounted) setState(() => _isSpeaking = false);
   }
@@ -368,7 +353,7 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  // ---------- Voice Mode (speech_to_text + auto-send + TTS reply) ----------
+  // ---------- Gemini Voice Mode (record audio -> Gemini audio + Gemini TTS) ----------
 
   Future<void> _toggleVoice() async {
     if (_isSpeaking) {
@@ -376,71 +361,122 @@ class _HomeScreenState extends State<HomeScreen> {
       return;
     }
 
-    if (_isListening) {
-      await _speech.stop();
-      if (mounted) {
-        setState(() {
-          _isListening = false;
-          _voiceMode = false;
-        });
+    if (_isRecording) {
+      try {
+        final path = await _recorder.stop();
+        if (mounted) setState(() => _isRecording = false);
+        if (path == null || path.isEmpty) return;
+        final audioBytes = await XFile(path).readAsBytes();
+        if (audioBytes.isEmpty) return;
+        await _sendAudioQuestion(audioBytes);
+      } catch (error) {
+        if (!mounted) return;
+        setState(() => _isRecording = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not send voice message: $error')),
+        );
       }
       return;
     }
 
-    if (!_speechAvailable) {
-      _speechAvailable = await _speech.initialize(
-        onStatus: (status) {
-          if ((status == 'done' || status == 'notListening') && mounted) {
-            setState(() => _isListening = false);
-          }
-        },
-        onError: (error) {
-          if (!mounted) return;
-          setState(() {
-            _isListening = false;
-            _voiceMode = false;
-          });
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Voice input error: ${error.errorMsg}')),
-          );
-        },
-      );
-    }
-
-    if (!_speechAvailable) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Speech recognition is unavailable or microphone permission was denied.',
-          ),
-        ),
-      );
-      return;
-    }
-
-    setState(() {
-      _isListening = true;
-      _voiceMode = true;
-    });
-    await _speech.listen(
-      onResult: (result) {
+    try {
+      final hasPermission = await _recorder.hasPermission();
+      if (!hasPermission) {
         if (!mounted) return;
-        _askController.text = result.recognizedWords;
-        _askController.selection = TextSelection.fromPosition(
-          TextPosition(offset: _askController.text.length),
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Microphone permission is required for voice messages.',
+            ),
+          ),
         );
-        if (result.finalResult) {
-          final spoken = result.recognizedWords.trim();
-          setState(() => _isListening = false);
-          if (spoken.isNotEmpty) {
-            _sendQuestion(spoken, true);
-          } else {
-            setState(() => _voiceMode = false);
-          }
-        }
-      },
+        return;
+      }
+
+      String recordPath = 'tenaye_voice.m4a';
+      if (!kIsWeb) {
+        final dir = await getTemporaryDirectory();
+        recordPath = p.join(
+          dir.path,
+          'tenaye_voice_${DateTime.now().millisecondsSinceEpoch}.m4a',
+        );
+      }
+
+      await _recorder.start(
+        const RecordConfig(
+          encoder: AudioEncoder.aacLc,
+          bitRate: 64000,
+          sampleRate: 16000,
+        ),
+        path: recordPath,
+      );
+      if (mounted) setState(() => _isRecording = true);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _isRecording = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not start recording: $error')),
+      );
+    }
+  }
+
+  List<Map<String, String>> _buildHistoryPayload() {
+    return _chatHistory
+        .where((t) => !t.loading && t.answer != null && t.answer!.isNotEmpty)
+        .map((t) => {'question': t.question, 'answer': t.answer!})
+        .toList();
+  }
+
+  Future<void> _sendAudioQuestion(Uint8List audioBytes) async {
+    await _stopSpeaking();
+    final historyPayload = _buildHistoryPayload();
+    final imageBytes = _attachedImageBytes;
+    final imageMime = _attachedImageMime;
+
+    final turn = _ChatTurn(
+      question: 'Voice message…',
+      attachmentBytes: imageBytes,
     );
+    setState(() {
+      _chatHistory.add(turn);
+      _attachedImageBytes = null;
+      _attachedImageMime = null;
+      _attachedImageName = null;
+    });
+
+    try {
+      final result = await _api.askAssistant(
+        question: '',
+        language: _chatLanguage,
+        imageBase64: imageBytes != null ? base64Encode(imageBytes) : null,
+        imageMimeType: imageMime,
+        audioBase64: base64Encode(audioBytes),
+        audioMimeType: kIsWeb ? 'audio/webm' : 'audio/mp4',
+        history: historyPayload,
+      );
+      if (!mounted) return;
+      final answer = result['answer']?.toString();
+      final transcript = result['transcript']?.toString();
+      setState(() {
+        if (transcript != null && transcript.isNotEmpty) {
+          turn.question = transcript;
+        } else {
+          turn.question = 'Voice message';
+        }
+        turn.answer = answer;
+        turn.disclaimer = result['disclaimer']?.toString();
+        turn.loading = false;
+      });
+      if (answer != null && answer.isNotEmpty) {
+        await _speak(answer);
+      }
+    } on HealthApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        turn.error = error.message;
+        turn.loading = false;
+      });
+    }
   }
 
   // ---------- Attachment & Prescription Sheet ----------
@@ -559,12 +595,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // ---------- Inline AI Chat ----------
 
-  Future<void> _sendQuestion(
-      [String? overrideQuestion, bool speakReply = false]) async {
-    if (_isListening) {
-      await _speech.stop();
-      setState(() => _isListening = false);
-    }
+  Future<void> _sendQuestion([String? overrideQuestion]) async {
     await _stopSpeaking();
 
     final rawText = (overrideQuestion ?? _askController.text).trim();
@@ -574,10 +605,11 @@ class _HomeScreenState extends State<HomeScreen> {
 
     final question =
         rawText.isNotEmpty ? rawText : 'Please explain what is in this photo.';
-    if (overrideQuestion == null || speakReply) {
+    if (overrideQuestion == null) {
       _askController.clear();
     }
 
+    final historyPayload = _buildHistoryPayload();
     final turn = _ChatTurn(
       question: question,
       attachmentBytes: imageBytes,
@@ -596,6 +628,7 @@ class _HomeScreenState extends State<HomeScreen> {
         language: _chatLanguage,
         imageBase64: imageBytes != null ? base64Encode(imageBytes) : null,
         imageMimeType: imageMime,
+        history: historyPayload,
       );
       if (!mounted) return;
       final answer = result['answer']?.toString();
@@ -604,15 +637,11 @@ class _HomeScreenState extends State<HomeScreen> {
         turn.disclaimer = result['disclaimer']?.toString();
         turn.loading = false;
       });
-      if ((speakReply || _voiceMode) && answer != null && answer.isNotEmpty) {
-        await _speak(answer, languageCode: _chatLanguage);
-      }
     } on HealthApiException catch (error) {
       if (!mounted) return;
       setState(() {
         turn.error = error.message;
         turn.loading = false;
-        _voiceMode = false;
       });
     }
   }
@@ -1075,45 +1104,44 @@ class _HomeScreenState extends State<HomeScreen> {
                                   color: AppColors.textPrimary,
                                 ),
                               ),
-                              if (turn.disclaimer != null) ...[
-                                const SizedBox(height: 6),
-                                Row(
-                                  crossAxisAlignment: CrossAxisAlignment.center,
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        turn.disclaimer!,
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          color: AppColors.textSecondary,
-                                          fontStyle: FontStyle.italic,
-                                        ),
-                                      ),
+                              const SizedBox(height: 6),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  Expanded(
+                                    child: turn.disclaimer != null
+                                        ? Text(
+                                            turn.disclaimer!,
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              color: AppColors.textSecondary,
+                                              fontStyle: FontStyle.italic,
+                                            ),
+                                          )
+                                        : const SizedBox.shrink(),
+                                  ),
+                                  IconButton(
+                                    tooltip: _isSpeaking
+                                        ? 'Stop speaking'
+                                        : 'Listen',
+                                    visualDensity: VisualDensity.compact,
+                                    onPressed: () {
+                                      if (_isSpeaking) {
+                                        _stopSpeaking();
+                                      } else if (turn.answer != null) {
+                                        _speak(turn.answer!);
+                                      }
+                                    },
+                                    icon: Icon(
+                                      _isSpeaking
+                                          ? Icons.stop_circle_outlined
+                                          : Icons.volume_up_outlined,
+                                      size: 18,
+                                      color: AppColors.accent,
                                     ),
-                                    IconButton(
-                                      tooltip: _isSpeaking
-                                          ? 'Stop speaking'
-                                          : 'Listen',
-                                      visualDensity: VisualDensity.compact,
-                                      onPressed: () {
-                                        if (_isSpeaking) {
-                                          _stopSpeaking();
-                                        } else if (turn.answer != null) {
-                                          _speak(turn.answer!,
-                                              languageCode: _chatLanguage);
-                                        }
-                                      },
-                                      icon: Icon(
-                                        _isSpeaking
-                                            ? Icons.stop_circle_outlined
-                                            : Icons.volume_up_outlined,
-                                        size: 18,
-                                        color: AppColors.accent,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
+                                  ),
+                                ],
+                              ),
                             ],
                           ),
               ),
@@ -1131,8 +1159,8 @@ class _HomeScreenState extends State<HomeScreen> {
         color: AppColors.cardBackground,
         borderRadius: BorderRadius.circular(24),
         border: Border.all(
-          color: _isListening ? AppColors.accent : AppColors.cardBorder,
-          width: _isListening ? 1.5 : 1,
+          color: _isRecording ? Colors.redAccent : AppColors.cardBorder,
+          width: _isRecording ? 1.5 : 1,
         ),
         boxShadow: const [
           BoxShadow(
@@ -1201,11 +1229,11 @@ class _HomeScreenState extends State<HomeScreen> {
             },
             style: const TextStyle(fontSize: 16, color: AppColors.textPrimary),
             decoration: InputDecoration(
-              hintText: _isListening
-                  ? 'Listening… speak now'
+              hintText: _isRecording
+                  ? 'Recording… tap mic to send'
                   : 'Ask about your records or attach a photo...',
               hintStyle: TextStyle(
-                color: _isListening ? AppColors.accent : AppColors.textMuted,
+                color: _isRecording ? Colors.redAccent : AppColors.textMuted,
               ),
               border: InputBorder.none,
               isDense: true,
@@ -1238,18 +1266,18 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(width: 4),
               _langPill('am', 'አማ'),
               const Spacer(),
-              // Voice Mode (speak -> auto-send -> AI speaks back)
+              // Gemini Voice Mode (tap to record, tap again to send & hear reply)
               IconButton(
                 tooltip: _isSpeaking
                     ? 'Stop speaking'
-                    : (_isListening ? 'Stop listening' : 'Voice mode'),
+                    : (_isRecording ? 'Stop & send voice' : 'Voice message'),
                 onPressed: _toggleVoice,
                 icon: Icon(
                   _isSpeaking
                       ? Icons.stop_circle_outlined
-                      : (_isListening ? Icons.mic : Icons.mic_none),
+                      : (_isRecording ? Icons.stop_circle : Icons.mic_none),
                   size: 24,
-                  color: (_isListening || _isSpeaking)
+                  color: (_isRecording || _isSpeaking)
                       ? Colors.redAccent
                       : AppColors.textSecondary,
                 ),

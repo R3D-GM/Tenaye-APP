@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -12,6 +12,7 @@ from app.models.record import ExtractedRecord
 from app.schemas.assistant import (
     AssistantAskRequest,
     AssistantAskResponse,
+    AssistantSpeakRequest,
     HealthTipItem,
     HealthTipsResponse,
 )
@@ -20,6 +21,7 @@ from app.services.gemini import (
     GeminiUnavailableError,
     answer_health_question,
     generate_health_tips,
+    synthesize_speech_wav,
 )
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
@@ -113,8 +115,14 @@ def ask_assistant(
         for med in meds
     ]
 
+    if not payload.question.strip() and not payload.audio_base64 and not payload.image_base64:
+        raise HTTPException(
+            status_code=422,
+            detail="Provide a question, image, or audio message.",
+        )
+
     try:
-        answer = answer_health_question(
+        answer, transcript, include_disclaimer = answer_health_question(
             question=payload.question,
             profile=profile_data,
             confirmed_records=confirmed_records,
@@ -122,12 +130,40 @@ def ask_assistant(
             language=payload.language,
             image_base64=payload.image_base64,
             image_mime_type=payload.image_mime_type,
+            audio_base64=payload.audio_base64,
+            audio_mime_type=payload.audio_mime_type,
+            history=[item.model_dump() for item in payload.history],
         )
     except GeminiUnavailableError as error:
         raise HTTPException(status_code=503, detail="ai_service_unavailable") from error
 
-    disclaimer = _DISCLAIMER_AM if payload.language == "am" else _DISCLAIMER_EN
-    return AssistantAskResponse(answer=answer, disclaimer=disclaimer)
+    disclaimer = None
+    if include_disclaimer:
+        has_amharic = any("\u1200" <= ch <= "\u137f" for ch in answer)
+        disclaimer = (
+            _DISCLAIMER_AM
+            if (payload.language == "am" or has_amharic)
+            else _DISCLAIMER_EN
+        )
+    return AssistantAskResponse(
+        answer=answer,
+        transcript=transcript,
+        disclaimer=disclaimer,
+    )
+
+
+@router.post("/speak")
+def speak_assistant(
+    payload: AssistantSpeakRequest,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
+    db: DatabaseSession,
+) -> Response:
+    _require_user(credentials, db)
+    try:
+        wav_bytes = synthesize_speech_wav(payload.text)
+    except GeminiUnavailableError as error:
+        raise HTTPException(status_code=503, detail="ai_tts_unavailable") from error
+    return Response(content=wav_bytes, media_type="audio/wav")
 
 
 _FALLBACK_TIPS = [

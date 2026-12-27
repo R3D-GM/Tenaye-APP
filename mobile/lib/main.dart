@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'screens/auth/login_screen.dart';
 import 'services/api_config.dart';
+import 'services/app_preferences.dart';
 import 'services/auth_service.dart';
 import 'services/notification_service.dart';
 import 'theme/app_theme.dart';
@@ -10,6 +11,7 @@ import 'screens/splash_screen.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await ApiConfig.load();
+  await AppPreferences.load();
   await NotificationService.instance.init();
   runApp(const TenayeApp());
 }

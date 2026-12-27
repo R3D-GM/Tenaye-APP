@@ -1,7 +1,14 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_tts/flutter_tts.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:speech_to_text/speech_to_text.dart';
 
 import '../models/app_notification.dart';
 import '../models/reminder_time.dart';
+import '../services/app_preferences.dart';
 import '../services/auth_service.dart';
 import '../services/health_api_service.dart';
 import '../theme/app_theme.dart';
@@ -20,6 +27,32 @@ class _AssistantMessage {
     required this.text,
     required this.tabIndex,
   });
+}
+
+class _HealthTip {
+  final String category;
+  final String title;
+  final String body;
+
+  const _HealthTip({
+    required this.category,
+    required this.title,
+    required this.body,
+  });
+}
+
+class _ChatTurn {
+  final String question;
+  final Uint8List? attachmentBytes;
+  String? answer;
+  String? disclaimer;
+  String? error;
+  bool loading;
+
+  _ChatTurn({
+    required this.question,
+    this.attachmentBytes,
+  }) : loading = true;
 }
 
 /// The little triangle under the popup, pointing at a bottom tab.
@@ -61,25 +94,56 @@ class _HomeScreenState extends State<HomeScreen> {
   late final HealthApiService _api =
       widget.api ?? HealthApiService(authService: widget.authService);
   final TextEditingController _askController = TextEditingController();
+  final ImagePicker _picker = ImagePicker();
+  final SpeechToText _speech = SpeechToText();
+  final FlutterTts _tts = FlutterTts();
+
   final List<_ChatTurn> _chatHistory = [];
+  String _chatLanguage = AppPreferences.language == 'am' ? 'am' : 'auto';
+  Uint8List? _attachedImageBytes;
+  String? _attachedImageMime;
+  String? _attachedImageName;
+  bool _isListening = false;
+  bool _isSpeaking = false;
+  bool _voiceMode = false;
+  bool _speechAvailable = false;
+
   List<Map<String, dynamic>> _dashboardDocuments = [];
   List<Map<String, dynamic>> _dashboardMedications = [];
   List<Map<String, dynamic>> _dashboardReminders = [];
   Map<String, dynamic> _dashboardProfile = {};
   List<AppNotification> _notifications = [];
   bool _dashboardLoaded = false;
+
+  List<_HealthTip> _tips = const [
+    _HealthTip(
+      category: 'Medication Safety',
+      title: 'Finish Your Full Course',
+      body:
+          'Finish the full course of antibiotics, even if you feel better, unless your doctor tells you to stop.',
+    ),
+    _HealthTip(
+      category: 'Emergency Ready',
+      title: 'Keep Allergies Updated',
+      body:
+          'Keep a list of your medicines and allergies in Tenaye so your Emergency Card is ready for any visit.',
+    ),
+    _HealthTip(
+      category: 'Daily Routine',
+      title: 'Pair Doses With Habits',
+      body:
+          'Taking your medicine at the same time each day makes it much easier to remember.',
+    ),
+    _HealthTip(
+      category: 'Storage',
+      title: 'Store Medicines Safely',
+      body:
+          'Store most medicines in a cool, dry place. A steamy bathroom is not the best spot.',
+    ),
+  ];
+  String _tipsSource = 'curated';
   int _tipIndex = 0;
 
-  // TODO: replace these static tips with tips from the API later
-  static const List<String> _tips = [
-    'Finish the full course of antibiotics, even if you feel better, unless your doctor tells you to stop.',
-    'Keep a list of your medicines and allergies on your phone, so it is ready for any doctor visit.',
-    'Taking your medicine at the same time each day makes it much easier to remember.',
-    'Store most medicines in a cool, dry place. A steamy bathroom is not the best spot.',
-    'Never share your prescription with someone else, even if they have the same symptoms.',
-  ];
-
-  // TODO: replace these static messages with messages from the API later
   static const List<_AssistantMessage> _assistantMessages = [
     _AssistantMessage(
       title: 'Review your reminders',
@@ -106,7 +170,9 @@ class _HomeScreenState extends State<HomeScreen> {
     _askController.addListener(() {
       if (mounted) setState(() {});
     });
+    _initTts();
     _loadDashboard();
+    _loadTips();
 
     // Show the assistant popup shortly after the home page opens
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -121,30 +187,55 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _askController.dispose();
+    if (_isListening) {
+      _speech.stop();
+    }
+    _tts.stop();
     super.dispose();
   }
 
-  bool get _hasAskText => _askController.text.trim().isNotEmpty;
-
-  void _openAssistantChat({String? initialQuestion}) {
-    final question = initialQuestion?.trim() ?? '';
-    if (question.isNotEmpty) {
-      _askController.clear();
+  Future<void> _initTts() async {
+    try {
+      await _tts.setSpeechRate(0.48);
+      await _tts.setPitch(1.0);
+      _tts.setCompletionHandler(() {
+        if (mounted) setState(() => _isSpeaking = false);
+      });
+      _tts.setCancelHandler(() {
+        if (mounted) setState(() => _isSpeaking = false);
+      });
+      _tts.setErrorHandler((_) {
+        if (mounted) setState(() => _isSpeaking = false);
+      });
+    } catch (_) {
+      // Ignore TTS init errors in headless tests.
     }
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (_) => _AssistantChatSheet(
-        api: _api,
-        history: _chatHistory,
-        initialQuestion: question.isEmpty ? null : question,
-      ),
-    );
   }
+
+  Future<void> _speak(String text, {String? languageCode}) async {
+    final cleaned = text.trim();
+    if (cleaned.isEmpty) return;
+    try {
+      await _tts.stop();
+      final isAmharic =
+          languageCode == 'am' || RegExp(r'[\u1200-\u137F]').hasMatch(cleaned);
+      await _tts.setLanguage(isAmharic ? 'am-ET' : 'en-US');
+      if (mounted) setState(() => _isSpeaking = true);
+      await _tts.speak(cleaned);
+    } catch (_) {
+      if (mounted) setState(() => _isSpeaking = false);
+    }
+  }
+
+  Future<void> _stopSpeaking() async {
+    try {
+      await _tts.stop();
+    } catch (_) {}
+    if (mounted) setState(() => _isSpeaking = false);
+  }
+
+  bool get _canSend =>
+      _askController.text.trim().isNotEmpty || _attachedImageBytes != null;
 
   Future<void> _loadDashboard() async {
     try {
@@ -174,6 +265,33 @@ class _HomeScreenState extends State<HomeScreen> {
       if (mounted) {
         setState(() => _dashboardLoaded = true);
       }
+    }
+  }
+
+  Future<void> _loadTips() async {
+    try {
+      final response = await _api.getHealthTips();
+      final rawTips = response['tips'];
+      if (rawTips is! List || rawTips.isEmpty || !mounted) return;
+      final parsed = rawTips
+          .whereType<Map>()
+          .map(
+            (item) => _HealthTip(
+              category: item['category']?.toString() ?? 'Health Tip',
+              title: item['title']?.toString() ?? 'Daily Care',
+              body: item['body']?.toString() ?? '',
+            ),
+          )
+          .where((t) => t.body.isNotEmpty)
+          .toList();
+      if (parsed.isEmpty || !mounted) return;
+      setState(() {
+        _tips = parsed;
+        _tipsSource = response['source']?.toString() ?? 'curated';
+        _tipIndex = 0;
+      });
+    } on HealthApiException {
+      // Keep local fallback tips when offline.
     }
   }
 
@@ -246,9 +364,257 @@ class _HomeScreenState extends State<HomeScreen> {
         builder: (_) => NotificationsScreen(notifications: _notifications),
       ),
     ).then((_) {
-      // Refresh the bell badge after notifications were read
       if (mounted) setState(() {});
     });
+  }
+
+  // ---------- Voice Mode (speech_to_text + auto-send + TTS reply) ----------
+
+  Future<void> _toggleVoice() async {
+    if (_isSpeaking) {
+      await _stopSpeaking();
+      return;
+    }
+
+    if (_isListening) {
+      await _speech.stop();
+      if (mounted) {
+        setState(() {
+          _isListening = false;
+          _voiceMode = false;
+        });
+      }
+      return;
+    }
+
+    if (!_speechAvailable) {
+      _speechAvailable = await _speech.initialize(
+        onStatus: (status) {
+          if ((status == 'done' || status == 'notListening') && mounted) {
+            setState(() => _isListening = false);
+          }
+        },
+        onError: (error) {
+          if (!mounted) return;
+          setState(() {
+            _isListening = false;
+            _voiceMode = false;
+          });
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Voice input error: ${error.errorMsg}')),
+          );
+        },
+      );
+    }
+
+    if (!_speechAvailable) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Speech recognition is unavailable or microphone permission was denied.',
+          ),
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      _isListening = true;
+      _voiceMode = true;
+    });
+    await _speech.listen(
+      onResult: (result) {
+        if (!mounted) return;
+        _askController.text = result.recognizedWords;
+        _askController.selection = TextSelection.fromPosition(
+          TextPosition(offset: _askController.text.length),
+        );
+        if (result.finalResult) {
+          final spoken = result.recognizedWords.trim();
+          setState(() => _isListening = false);
+          if (spoken.isNotEmpty) {
+            _sendQuestion(spoken, true);
+          } else {
+            setState(() => _voiceMode = false);
+          }
+        }
+      },
+    );
+  }
+
+  // ---------- Attachment & Prescription Sheet ----------
+
+  Future<void> _pickChatAttachment(ImageSource source) async {
+    try {
+      final picked = await _picker.pickImage(
+        source: source,
+        maxWidth: kIsWeb ? null : 1600,
+        imageQuality: kIsWeb ? null : 80,
+      );
+      if (picked == null) return;
+      final bytes = await picked.readAsBytes();
+      if (!mounted) return;
+      setState(() {
+        _attachedImageBytes = bytes;
+        _attachedImageName =
+            picked.name.isEmpty ? 'attachment.jpg' : picked.name;
+        _attachedImageMime = picked.mimeType ?? 'image/jpeg';
+      });
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not attach photo: $error')),
+      );
+    }
+  }
+
+  void _showAttachmentMenu() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.cardBorder,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'Attach or upload',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 12),
+              ListTile(
+                leading: const CircleAvatar(
+                  backgroundColor: AppColors.accentSoft,
+                  child:
+                      Icon(Icons.camera_alt_outlined, color: AppColors.accent),
+                ),
+                title: const Text('Take photo for AI chat'),
+                subtitle: const Text('Ask a question about a photo'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _pickChatAttachment(ImageSource.camera);
+                },
+              ),
+              ListTile(
+                leading: const CircleAvatar(
+                  backgroundColor: AppColors.accentSoft,
+                  child: Icon(Icons.photo_library_outlined,
+                      color: AppColors.accent),
+                ),
+                title: const Text('Attach photo from gallery'),
+                subtitle: const Text('Analyze a prescription or label in chat'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _pickChatAttachment(ImageSource.gallery);
+                },
+              ),
+              const Divider(),
+              ListTile(
+                leading: const CircleAvatar(
+                  backgroundColor: AppColors.iconBubble,
+                  child: Icon(Icons.document_scanner_outlined,
+                      color: AppColors.textPrimary),
+                ),
+                title: const Text('Save prescription to Documents'),
+                subtitle: const Text('Extract, review & save medications'),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  showAddPrescriptionSheet(
+                    context,
+                    api: _api,
+                    onComplete: () {
+                      _loadDashboard();
+                      _loadTips();
+                    },
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ---------- Inline AI Chat ----------
+
+  Future<void> _sendQuestion(
+      [String? overrideQuestion, bool speakReply = false]) async {
+    if (_isListening) {
+      await _speech.stop();
+      setState(() => _isListening = false);
+    }
+    await _stopSpeaking();
+
+    final rawText = (overrideQuestion ?? _askController.text).trim();
+    final imageBytes = _attachedImageBytes;
+    final imageMime = _attachedImageMime;
+    if (rawText.isEmpty && imageBytes == null) return;
+
+    final question =
+        rawText.isNotEmpty ? rawText : 'Please explain what is in this photo.';
+    if (overrideQuestion == null || speakReply) {
+      _askController.clear();
+    }
+
+    final turn = _ChatTurn(
+      question: question,
+      attachmentBytes: imageBytes,
+    );
+
+    setState(() {
+      _chatHistory.add(turn);
+      _attachedImageBytes = null;
+      _attachedImageMime = null;
+      _attachedImageName = null;
+    });
+
+    try {
+      final result = await _api.askAssistant(
+        question: question,
+        language: _chatLanguage,
+        imageBase64: imageBytes != null ? base64Encode(imageBytes) : null,
+        imageMimeType: imageMime,
+      );
+      if (!mounted) return;
+      final answer = result['answer']?.toString();
+      setState(() {
+        turn.answer = answer;
+        turn.disclaimer = result['disclaimer']?.toString();
+        turn.loading = false;
+      });
+      if ((speakReply || _voiceMode) && answer != null && answer.isNotEmpty) {
+        await _speak(answer, languageCode: _chatLanguage);
+      }
+    } on HealthApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        turn.error = error.message;
+        turn.loading = false;
+        _voiceMode = false;
+      });
+    }
   }
 
   // ---------- Assistant popup (Flo style) ----------
@@ -257,7 +623,6 @@ class _HomeScreenState extends State<HomeScreen> {
     final message =
         _assistantMessages[DateTime.now().minute % _assistantMessages.length];
 
-    // Keeps the popup sitting just above the bottom menu
     final bottomInset = MediaQuery.of(context).padding.bottom;
     final bottomSpace = kBottomNavigationBarHeight + bottomInset + 2;
 
@@ -277,7 +642,6 @@ class _HomeScreenState extends State<HomeScreen> {
         );
       },
       transitionBuilder: (context, animation, secondaryAnimation, child) {
-        // Fade in smoothly, and "pop" with a small bounce
         final fade = CurvedAnimation(parent: animation, curve: Curves.easeOut);
         final pop =
             CurvedAnimation(parent: animation, curve: Curves.easeOutBack);
@@ -295,7 +659,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildAssistantCard(
       BuildContext dialogContext, _AssistantMessage message) {
-    // Where the little pointer sits, so it aims at the right bottom tab
     final tailX = ((message.tabIndex + 0.5) / 4) * 2 - 1;
 
     return Material(
@@ -320,7 +683,6 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Top row: title on the left, X button on the right
                 Row(
                   children: [
                     const Text(
@@ -349,8 +711,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ),
                 const SizedBox(height: 10),
-
-                // Logo in a soft circle
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: const BoxDecoration(
@@ -360,8 +720,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: const AppLogo(size: 52),
                 ),
                 const SizedBox(height: 14),
-
-                // Title
                 Text(
                   message.title,
                   textAlign: TextAlign.center,
@@ -372,8 +730,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
-
-                // Chat bubble with small avatar
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
@@ -404,8 +760,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ),
                 const SizedBox(height: 18),
-
-                // Explore button (full width)
                 SizedBox(
                   width: double.infinity,
                   child: ElevatedButton(
@@ -430,8 +784,6 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
             ),
           ),
-
-          // Little pointer toward the bottom tab
           Align(
             alignment: Alignment(tailX, 0),
             child: Padding(
@@ -450,14 +802,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // ---------- Add a prescription (camera / gallery) ----------
-
-  void _showAddSheet() => showAddPrescriptionSheet(
-        context,
-        api: _api,
-        onComplete: _loadDashboard,
-      );
-
   // ---------- Page ----------
 
   @override
@@ -472,7 +816,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       body: RefreshIndicator(
-        onRefresh: _loadDashboard,
+        onRefresh: () async {
+          await Future.wait([_loadDashboard(), _loadTips()]);
+        },
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           child: Column(
@@ -484,7 +830,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Welcome
                     Center(
                       child: Text(
                         'Welcome, $firstName!',
@@ -505,13 +850,24 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: 20),
 
-                    // Confirmed-record explanation shortcut
+                    // Inline chat thread (appears right here when chatting)
+                    if (_chatHistory.isNotEmpty) ...[
+                      _buildInlineChatThread(),
+                      const SizedBox(height: 12),
+                    ],
+
+                    // AI Ask box with attachment, voice, language & send
                     _buildAskBox(),
+
+                    // Quick starter chips when chat is empty
+                    if (_chatHistory.isEmpty) ...[
+                      const SizedBox(height: 12),
+                      _buildQuickChips(),
+                    ],
                     const SizedBox(height: 28),
 
-                    // Your Updates
                     const Text(
                       'Your Updates',
                       style: TextStyle(
@@ -524,7 +880,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     _buildUpdatesCard(),
                     const SizedBox(height: 28),
 
-                    // Health tip
+                    // Creative Health Tip Card
                     _buildTipCard(),
                   ],
                 ),
@@ -536,7 +892,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // Teal top bar: app name on the left, bell and logo on the right
   Widget _buildHeader() {
     final unread = _unreadCount;
 
@@ -560,8 +915,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
               const Spacer(),
-
-              // Notification bell with a red badge for unread reminders
               Stack(
                 clipBehavior: Clip.none,
                 children: [
@@ -612,14 +965,175 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  // Interactive AI assistant input: text on top, + on the left, send on the right
+  Widget _buildInlineChatThread() {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.cardBackground,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.cardBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const AppLogo(size: 24),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'Tenaye Assistant',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: () => setState(() => _chatHistory.clear()),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  foregroundColor: AppColors.textSecondary,
+                ),
+                child: const Text('Clear'),
+              ),
+            ],
+          ),
+          const Divider(height: 12, color: AppColors.cardBorder),
+          for (final turn in _chatHistory) ...[
+            Align(
+              alignment: Alignment.centerRight,
+              child: Container(
+                margin: const EdgeInsets.only(left: 40, bottom: 8),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.accent,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    if (turn.attachmentBytes != null) ...[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: Image.memory(
+                          turn.attachmentBytes!,
+                          height: 110,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                    ],
+                    Text(
+                      turn.question,
+                      style: const TextStyle(color: Colors.white, fontSize: 14),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
+                margin: const EdgeInsets.only(right: 24, bottom: 12),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.iconBubble,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: turn.loading
+                    ? const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppColors.accent,
+                            ),
+                          ),
+                          SizedBox(width: 10),
+                          Text('Thinking…', style: TextStyle(fontSize: 13.5)),
+                        ],
+                      )
+                    : turn.error != null
+                        ? Text(
+                            turn.error!,
+                            style: const TextStyle(
+                                color: Colors.redAccent, fontSize: 13.5),
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                turn.answer ?? '',
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  height: 1.45,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                              if (turn.disclaimer != null) ...[
+                                const SizedBox(height: 6),
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        turn.disclaimer!,
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          color: AppColors.textSecondary,
+                                          fontStyle: FontStyle.italic,
+                                        ),
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: _isSpeaking
+                                          ? 'Stop speaking'
+                                          : 'Listen',
+                                      visualDensity: VisualDensity.compact,
+                                      onPressed: () {
+                                        if (_isSpeaking) {
+                                          _stopSpeaking();
+                                        } else if (turn.answer != null) {
+                                          _speak(turn.answer!,
+                                              languageCode: _chatLanguage);
+                                        }
+                                      },
+                                      icon: Icon(
+                                        _isSpeaking
+                                            ? Icons.stop_circle_outlined
+                                            : Icons.volume_up_outlined,
+                                        size: 18,
+                                        color: AppColors.accent,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ],
+                          ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _buildAskBox() {
     return Container(
-      padding: const EdgeInsets.fromLTRB(16, 14, 12, 10),
+      padding: const EdgeInsets.fromLTRB(16, 12, 12, 10),
       decoration: BoxDecoration(
         color: AppColors.cardBackground,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: AppColors.cardBorder),
+        border: Border.all(
+          color: _isListening ? AppColors.accent : AppColors.cardBorder,
+          width: _isListening ? 1.5 : 1,
+        ),
         boxShadow: const [
           BoxShadow(
             color: Color(0x12000000),
@@ -631,31 +1145,79 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (_attachedImageBytes != null) ...[
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: AppColors.accentSoft,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: Image.memory(
+                      _attachedImageBytes!,
+                      width: 28,
+                      height: 28,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      _attachedImageName ?? 'Photo attached',
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.accentDark,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  InkWell(
+                    onTap: () => setState(() {
+                      _attachedImageBytes = null;
+                      _attachedImageMime = null;
+                      _attachedImageName = null;
+                    }),
+                    child: const Icon(Icons.close,
+                        size: 16, color: AppColors.accentDark),
+                  ),
+                ],
+              ),
+            ),
+          ],
           TextField(
             controller: _askController,
             minLines: 1,
             maxLines: 4,
             textInputAction: TextInputAction.send,
-            onSubmitted: (value) {
-              if (value.trim().isNotEmpty) {
-                _openAssistantChat(initialQuestion: value);
-              }
+            onSubmitted: (_) {
+              if (_canSend) _sendQuestion();
             },
             style: const TextStyle(fontSize: 16, color: AppColors.textPrimary),
-            decoration: const InputDecoration(
-              hintText: 'Ask about your prescriptions or health profile...',
-              hintStyle: TextStyle(color: AppColors.textMuted),
+            decoration: InputDecoration(
+              hintText: _isListening
+                  ? 'Listening… speak now'
+                  : 'Ask about your records or attach a photo...',
+              hintStyle: TextStyle(
+                color: _isListening ? AppColors.accent : AppColors.textMuted,
+              ),
               border: InputBorder.none,
               isDense: true,
-              contentPadding: EdgeInsets.symmetric(vertical: 6),
+              contentPadding: const EdgeInsets.symmetric(vertical: 6),
             ),
           ),
           const SizedBox(height: 8),
           Row(
             children: [
-              // Add prescription
+              // Attach photo or upload prescription
               InkWell(
-                onTap: _showAddSheet,
+                onTap: _showAttachmentMenu,
                 customBorder: const CircleBorder(),
                 child: Container(
                   width: 38,
@@ -669,32 +1231,45 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
               const SizedBox(width: 8),
-              if (_chatHistory.isNotEmpty)
-                TextButton(
-                  onPressed: () => _openAssistantChat(),
-                  child: const Text('Open chat'),
-                ),
+              // Language toggle pill
+              _langPill('auto', 'Auto'),
+              const SizedBox(width: 4),
+              _langPill('en', 'EN'),
+              const SizedBox(width: 4),
+              _langPill('am', 'አማ'),
               const Spacer(),
-              // Send question to AI assistant
+              // Voice Mode (speak -> auto-send -> AI speaks back)
+              IconButton(
+                tooltip: _isSpeaking
+                    ? 'Stop speaking'
+                    : (_isListening ? 'Stop listening' : 'Voice mode'),
+                onPressed: _toggleVoice,
+                icon: Icon(
+                  _isSpeaking
+                      ? Icons.stop_circle_outlined
+                      : (_isListening ? Icons.mic : Icons.mic_none),
+                  size: 24,
+                  color: (_isListening || _isSpeaking)
+                      ? Colors.redAccent
+                      : AppColors.textSecondary,
+                ),
+              ),
+              const SizedBox(width: 4),
+              // Send
               InkWell(
-                onTap: _hasAskText
-                    ? () => _openAssistantChat(
-                          initialQuestion: _askController.text,
-                        )
-                    : null,
+                onTap: _canSend ? () => _sendQuestion() : null,
                 customBorder: const CircleBorder(),
                 child: Container(
                   width: 38,
                   height: 38,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color:
-                        _hasAskText ? AppColors.accent : AppColors.iconBubble,
+                    color: _canSend ? AppColors.accent : AppColors.iconBubble,
                   ),
                   child: Icon(
                     Icons.arrow_upward,
                     size: 20,
-                    color: _hasAskText ? Colors.white : AppColors.textMuted,
+                    color: _canSend ? Colors.white : AppColors.textMuted,
                   ),
                 ),
               ),
@@ -702,6 +1277,59 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _langPill(String code, String label) {
+    final selected = _chatLanguage == code;
+    return InkWell(
+      onTap: () => setState(() => _chatLanguage = code),
+      borderRadius: BorderRadius.circular(999),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.accentSoft : AppColors.background,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: selected ? AppColors.accent : AppColors.cardBorder,
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            color: selected ? AppColors.accentDark : AppColors.textSecondary,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildQuickChips() {
+    const prompts = [
+      'Explain my current medications',
+      'What allergies are on my profile?',
+      'Summarize my reminders',
+    ];
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: prompts
+          .map(
+            (prompt) => ActionChip(
+              label: Text(
+                prompt,
+                style: const TextStyle(
+                    fontSize: 12.5, color: AppColors.accentDark),
+              ),
+              backgroundColor: AppColors.accentSoft,
+              side: BorderSide.none,
+              shape: const StadiumBorder(),
+              onPressed: () => _sendQuestion(prompt),
+            ),
+          )
+          .toList(),
     );
   }
 
@@ -815,351 +1443,124 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildTipCard() {
+    final tip = _tips[_tipIndex % _tips.length];
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: AppColors.accentSoft,
-        borderRadius: BorderRadius.circular(14),
+        gradient: const LinearGradient(
+          colors: [Color(0xFF0F766E), Color(0xFF115E59)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(18),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x220F766E),
+            blurRadius: 14,
+            offset: Offset(0, 6),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
+          Row(
             children: [
-              Icon(Icons.lightbulb_outline, color: AppColors.accentDark),
-              SizedBox(width: 8),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: const Color(0x33FFFFFF),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.auto_awesome,
+                        size: 14, color: Colors.white),
+                    const SizedBox(width: 5),
+                    Text(
+                      tip.category,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Spacer(),
               Text(
-                'Health tip',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.accentDark,
+                '${(_tipIndex % _tips.length) + 1} / ${_tips.length}',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: Color(0xCCFFFFFF),
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          Text(
-            _tips[_tipIndex],
-            style: const TextStyle(
-              fontSize: 14.5,
-              height: 1.45,
-              color: AppColors.textPrimary,
+          const SizedBox(height: 14),
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 250),
+            child: Column(
+              key: ValueKey(_tipIndex),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  tip.title,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  tip.body,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    height: 1.45,
+                    color: Color(0xEBFFFFFF),
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 6),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              onPressed: () {
-                setState(() {
-                  _tipIndex = (_tipIndex + 1) % _tips.length;
-                });
-              },
-              icon: const Icon(Icons.refresh, size: 18),
-              label: const Text('Next tip'),
-              style:
-                  TextButton.styleFrom(foregroundColor: AppColors.accentDark),
-            ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Text(
+                _tipsSource == 'ai'
+                    ? 'Tailored by Tenaye AI'
+                    : 'Daily care tip',
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  color: Color(0xB3FFFFFF),
+                ),
+              ),
+              const Spacer(),
+              TextButton.icon(
+                onPressed: () {
+                  setState(() {
+                    _tipIndex = (_tipIndex + 1) % _tips.length;
+                  });
+                },
+                icon: const Icon(Icons.arrow_forward, size: 16),
+                label: const Text('Next tip'),
+                style: TextButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  backgroundColor: const Color(0x26FFFFFF),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  shape: const StadiumBorder(),
+                ),
+              ),
+            ],
           ),
         ],
       ),
-    );
-  }
-}
-
-class _ChatTurn {
-  final String question;
-  String? answer;
-  String? disclaimer;
-  String? error;
-  bool loading;
-
-  _ChatTurn({
-    required this.question,
-  }) : loading = true;
-}
-
-class _AssistantChatSheet extends StatefulWidget {
-  const _AssistantChatSheet({
-    required this.api,
-    required this.history,
-    this.initialQuestion,
-  });
-
-  final HealthApiService api;
-  final List<_ChatTurn> history;
-  final String? initialQuestion;
-
-  @override
-  State<_AssistantChatSheet> createState() => _AssistantChatSheetState();
-}
-
-class _AssistantChatSheetState extends State<_AssistantChatSheet> {
-  final _inputController = TextEditingController();
-  final _scrollController = ScrollController();
-  String _language = 'auto';
-
-  @override
-  void initState() {
-    super.initState();
-    if (widget.initialQuestion != null &&
-        widget.initialQuestion!.trim().isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _send(widget.initialQuestion!);
-      });
-    }
-  }
-
-  @override
-  void dispose() {
-    _inputController.dispose();
-    _scrollController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _send(String rawQuestion) async {
-    final question = rawQuestion.trim();
-    if (question.isEmpty) return;
-
-    _inputController.clear();
-    final turn = _ChatTurn(question: question);
-    setState(() => widget.history.add(turn));
-    _scrollToBottom();
-
-    try {
-      final result = await widget.api.askAssistant(
-        question: question,
-        language: _language,
-      );
-      if (!mounted) return;
-      setState(() {
-        turn.answer = result['answer']?.toString();
-        turn.disclaimer = result['disclaimer']?.toString();
-        turn.loading = false;
-      });
-    } on HealthApiException catch (error) {
-      if (!mounted) return;
-      setState(() {
-        turn.error = error.message;
-        turn.loading = false;
-      });
-    }
-    _scrollToBottom();
-  }
-
-  void _scrollToBottom() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients) {
-        _scrollController.animateTo(
-          _scrollController.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 250),
-          curve: Curves.easeOut,
-        );
-      }
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.only(bottom: bottomInset),
-        child: SizedBox(
-          height: MediaQuery.of(context).size.height * 0.78,
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 12, 8),
-                child: Row(
-                  children: [
-                    const AppLogo(size: 30),
-                    const SizedBox(width: 10),
-                    const Expanded(
-                      child: Text(
-                        'Tenaye Assistant',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                    ),
-                    _langChip('auto', 'Auto'),
-                    const SizedBox(width: 4),
-                    _langChip('en', 'EN'),
-                    const SizedBox(width: 4),
-                    _langChip('am', 'አማ'),
-                    IconButton(
-                      onPressed: () => Navigator.pop(context),
-                      icon: const Icon(Icons.close),
-                    ),
-                  ],
-                ),
-              ),
-              const Divider(height: 1, color: AppColors.cardBorder),
-              Expanded(
-                child: widget.history.isEmpty
-                    ? const Center(
-                        child: Padding(
-                          padding: EdgeInsets.all(24),
-                          child: Text(
-                            'Ask a question about your confirmed prescriptions, medications, or health profile.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                        ),
-                      )
-                    : ListView.builder(
-                        controller: _scrollController,
-                        padding: const EdgeInsets.all(16),
-                        itemCount: widget.history.length,
-                        itemBuilder: (context, index) {
-                          final turn = widget.history[index];
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: Container(
-                                  margin: const EdgeInsets.only(
-                                      left: 48, bottom: 10),
-                                  padding: const EdgeInsets.all(12),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.accent,
-                                    borderRadius: BorderRadius.circular(16),
-                                  ),
-                                  child: Text(
-                                    turn.question,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 14.5,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: Container(
-                                  margin: const EdgeInsets.only(
-                                      right: 32, bottom: 16),
-                                  padding: const EdgeInsets.all(14),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.iconBubble,
-                                    borderRadius: BorderRadius.circular(16),
-                                  ),
-                                  child: turn.loading
-                                      ? const Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: [
-                                            SizedBox(
-                                              width: 16,
-                                              height: 16,
-                                              child: CircularProgressIndicator(
-                                                strokeWidth: 2,
-                                                color: AppColors.accent,
-                                              ),
-                                            ),
-                                            SizedBox(width: 10),
-                                            Text('Thinking…'),
-                                          ],
-                                        )
-                                      : turn.error != null
-                                          ? Text(
-                                              turn.error!,
-                                              style: const TextStyle(
-                                                  color: Colors.redAccent),
-                                            )
-                                          : Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Text(
-                                                  turn.answer ?? '',
-                                                  style: const TextStyle(
-                                                    fontSize: 14.5,
-                                                    height: 1.45,
-                                                    color:
-                                                        AppColors.textPrimary,
-                                                  ),
-                                                ),
-                                                if (turn.disclaimer !=
-                                                    null) ...[
-                                                  const SizedBox(height: 8),
-                                                  Text(
-                                                    turn.disclaimer!,
-                                                    style: const TextStyle(
-                                                      fontSize: 11.5,
-                                                      color: AppColors
-                                                          .textSecondary,
-                                                      fontStyle:
-                                                          FontStyle.italic,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ],
-                                            ),
-                                ),
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-              ),
-              const Divider(height: 1, color: AppColors.cardBorder),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 12, 12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _inputController,
-                        textInputAction: TextInputAction.send,
-                        onSubmitted: _send,
-                        decoration: InputDecoration(
-                          hintText: 'Ask a follow-up question…',
-                          filled: true,
-                          fillColor: AppColors.background,
-                          contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 10),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(22),
-                            borderSide: BorderSide.none,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    IconButton.filled(
-                      onPressed: () => _send(_inputController.text),
-                      style: IconButton.styleFrom(
-                        backgroundColor: AppColors.accent,
-                        foregroundColor: Colors.white,
-                      ),
-                      icon: const Icon(Icons.arrow_upward),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _langChip(String value, String label) {
-    final selected = _language == value;
-    return ChoiceChip(
-      label: Text(label, style: const TextStyle(fontSize: 11.5)),
-      selected: selected,
-      onSelected: (_) => setState(() => _language = value),
-      visualDensity: VisualDensity.compact,
-      selectedColor: AppColors.accentSoft,
     );
   }
 }

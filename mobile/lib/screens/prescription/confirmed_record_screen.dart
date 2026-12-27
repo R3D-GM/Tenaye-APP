@@ -1,6 +1,9 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../../models/prescription_record.dart';
+import '../../services/app_preferences.dart';
 import '../../services/health_api_service.dart';
 import '../../services/pdf_export_service.dart';
 import '../../theme/app_theme.dart';
@@ -25,7 +28,7 @@ class ConfirmedRecordScreen extends StatefulWidget {
 
 class _ConfirmedRecordScreenState extends State<ConfirmedRecordScreen> {
   late final HealthApiService _api = widget.api ?? HealthApiService();
-  String _language = 'en'; // 'en' or 'am'
+  late String _language = AppPreferences.language; // 'en' or 'am'
   final Map<String, String> _explanations = {};
   bool _loading = false;
   String? _error;
@@ -33,7 +36,7 @@ class _ConfirmedRecordScreenState extends State<ConfirmedRecordScreen> {
   @override
   void initState() {
     super.initState();
-    _loadExplanation('en');
+    _loadExplanation(_language);
   }
 
   Future<void> _loadExplanation(String language) async {
@@ -180,10 +183,32 @@ class _ConfirmedRecordScreenState extends State<ConfirmedRecordScreen> {
                   const Divider(height: 1, color: AppColors.cardBorder),
                   _detailRow(
                     'Source',
-                    Text(
-                      record.originalFilename ?? 'Uploaded prescription',
-                      style: _valueStyle,
-                    ),
+                    record.documentId != null
+                        ? InkWell(
+                            onTap: () => Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => _SourceDocumentScreen(
+                                  documentId: record.documentId!,
+                                  filename: record.originalFilename ??
+                                      'Original document',
+                                  api: _api,
+                                ),
+                              ),
+                            ),
+                            child: Text(
+                              record.originalFilename ?? 'View document',
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.accent,
+                              ),
+                            ),
+                          )
+                        : Text(
+                            record.originalFilename ?? 'Uploaded prescription',
+                            style: _valueStyle,
+                          ),
                   ),
                 ],
               ),
@@ -318,6 +343,68 @@ class _ConfirmedRecordScreenState extends State<ConfirmedRecordScreen> {
             fontSize: 13,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
             color: selected ? AppColors.accent : AppColors.textMuted,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SourceDocumentScreen extends StatefulWidget {
+  const _SourceDocumentScreen({
+    required this.documentId,
+    required this.filename,
+    required this.api,
+  });
+
+  final String documentId;
+  final String filename;
+  final HealthApiService api;
+
+  @override
+  State<_SourceDocumentScreen> createState() => _SourceDocumentScreenState();
+}
+
+class _SourceDocumentScreenState extends State<_SourceDocumentScreen> {
+  late final Future<Uint8List> _bytesFuture =
+      widget.api.getDocumentFileBytes(widget.documentId);
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.filename)),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+          child: FutureBuilder<Uint8List>(
+            future: _bytesFuture,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return Center(
+                  child: Text(
+                    'Could not load document image: ${snapshot.error}',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: AppColors.textSecondary),
+                  ),
+                );
+              }
+              if (!snapshot.hasData) {
+                return const Center(
+                  child: CircularProgressIndicator(color: AppColors.accent),
+                );
+              }
+              return Center(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: InteractiveViewer(
+                    child: Image.memory(
+                      snapshot.data!,
+                      fit: BoxFit.contain,
+                    ),
+                  ),
+                ),
+              );
+            },
           ),
         ),
       ),

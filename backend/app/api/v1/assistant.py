@@ -9,9 +9,18 @@ from app.db.session import get_db
 from app.models.medication import Medication
 from app.models.profile import HealthProfile
 from app.models.record import ExtractedRecord
-from app.schemas.assistant import AssistantAskRequest, AssistantAskResponse
+from app.schemas.assistant import (
+    AssistantAskRequest,
+    AssistantAskResponse,
+    HealthTipItem,
+    HealthTipsResponse,
+)
 from app.services.auth import get_active_user
-from app.services.gemini import GeminiUnavailableError, answer_health_question
+from app.services.gemini import (
+    GeminiUnavailableError,
+    answer_health_question,
+    generate_health_tips,
+)
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
 _bearer_scheme = HTTPBearer(auto_error=False)
@@ -111,9 +120,80 @@ def ask_assistant(
             confirmed_records=confirmed_records,
             medications=medications,
             language=payload.language,
+            image_base64=payload.image_base64,
+            image_mime_type=payload.image_mime_type,
         )
     except GeminiUnavailableError as error:
         raise HTTPException(status_code=503, detail="ai_service_unavailable") from error
 
     disclaimer = _DISCLAIMER_AM if payload.language == "am" else _DISCLAIMER_EN
     return AssistantAskResponse(answer=answer, disclaimer=disclaimer)
+
+
+_FALLBACK_TIPS = [
+    {
+        "category": "Medication Safety",
+        "title": "Finish Your Full Course",
+        "body": "Finish the full course of antibiotics even if you feel better, unless your doctor tells you to stop.",
+    },
+    {
+        "category": "Emergency Ready",
+        "title": "Keep Allergies Updated",
+        "body": "Keep your medicines and allergies updated in your Health Profile so your Emergency Card is ready for any visit.",
+    },
+    {
+        "category": "Daily Routine",
+        "title": "Pair Doses With Habits",
+        "body": "Taking your medicine at the same time each day—like after breakfast or brushing—makes it easier to remember.",
+    },
+    {
+        "category": "Storage",
+        "title": "Store Medicines Safely",
+        "body": "Keep most medicines in a cool, dry place away from steamy bathrooms and direct sunlight.",
+    },
+]
+
+
+@router.get("/tips", response_model=HealthTipsResponse)
+def get_health_tips(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
+    db: DatabaseSession,
+) -> HealthTipsResponse:
+    user = _require_user(credentials, db)
+
+    profile = db.scalar(
+        select(HealthProfile).where(
+            HealthProfile.user_id == user.id,
+            HealthProfile.deleted_at.is_(None),
+        )
+    )
+    profile_data = (
+        {
+            "allergies": profile.allergies,
+            "conditions": profile.conditions,
+        }
+        if profile is not None
+        else None
+    )
+    meds = db.scalars(
+        select(Medication).where(
+            Medication.user_id == user.id,
+            Medication.deleted_at.is_(None),
+        )
+    ).all()
+    medications = [
+        {"name": med.name, "frequency": med.frequency, "duration": med.duration}
+        for med in meds
+    ]
+
+    try:
+        tips = generate_health_tips(profile=profile_data, medications=medications)
+        return HealthTipsResponse(
+            tips=[HealthTipItem(**item) for item in tips],
+            source="ai",
+        )
+    except GeminiUnavailableError:
+        return HealthTipsResponse(
+            tips=[HealthTipItem(**item) for item in _FALLBACK_TIPS],
+            source="curated",
+        )

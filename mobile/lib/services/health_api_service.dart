@@ -38,6 +38,11 @@ class HealthApiService {
     return {'documents': _decodeList(response)};
   }
 
+  Future<Uint8List> getDocumentFileBytes(String documentId) async {
+    final response = await _get('/api/v1/documents/$documentId/file');
+    return response.bodyBytes;
+  }
+
   Future<Map<String, dynamic>> uploadDocument({
     required String documentId,
     required Uint8List bytes,
@@ -237,12 +242,27 @@ class HealthApiService {
   Future<Map<String, dynamic>> askAssistant({
     required String question,
     String language = 'auto',
+    String? imageBase64,
+    String? imageMimeType,
   }) async {
+    final body = <String, dynamic>{
+      'question': question,
+      'language': language,
+    };
+    if (imageBase64 != null && imageBase64.isNotEmpty) {
+      body['image_base64'] = imageBase64;
+      body['image_mime_type'] = imageMimeType ?? 'image/jpeg';
+    }
     final response = await _post(
       '/api/v1/assistant/ask',
-      {'question': question, 'language': language},
+      body,
       timeout: const Duration(seconds: 45),
     );
+    return _decodeObject(response);
+  }
+
+  Future<Map<String, dynamic>> getHealthTips() async {
+    final response = await _get('/api/v1/assistant/tips');
     return _decodeObject(response);
   }
 

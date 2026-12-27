@@ -259,13 +259,20 @@ User message:
         },
     }
 
-    try:
-        with httpx.Client(timeout=35.0) as client:
-            response = client.post(url, headers=headers, json=payload)
-    except httpx.TimeoutException as error:
-        raise GeminiUnavailableError("Gemini request timed out") from error
-    except httpx.HTTPError as error:
-        raise GeminiUnavailableError("Gemini request failed") from error
+    last_error: Exception | None = None
+    for attempt in range(2):
+        try:
+            with httpx.Client(timeout=25.0) as client:
+                response = client.post(url, headers=headers, json=payload)
+            break
+        except httpx.TimeoutException as error:
+            last_error = error
+            if attempt == 1:
+                raise GeminiUnavailableError("Gemini request timed out") from error
+        except httpx.HTTPError as error:
+            raise GeminiUnavailableError("Gemini request failed") from error
+    else:
+        raise GeminiUnavailableError("Gemini request timed out") from last_error
 
     if response.status_code >= 400:
         raise GeminiUnavailableError(f"Gemini returned HTTP {response.status_code}")

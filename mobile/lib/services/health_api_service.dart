@@ -247,10 +247,12 @@ class HealthApiService {
     String? audioBase64,
     String? audioMimeType,
     List<Map<String, String>>? history,
+    bool speak = false,
   }) async {
     final body = <String, dynamic>{
       'question': question,
       'language': language,
+      'speak': speak,
     };
     if (imageBase64 != null && imageBase64.isNotEmpty) {
       body['image_base64'] = imageBase64;
@@ -266,7 +268,7 @@ class HealthApiService {
     final response = await _post(
       '/api/v1/assistant/ask',
       body,
-      timeout: const Duration(seconds: 45),
+      timeout: const Duration(seconds: 60),
     );
     return _decodeObject(response);
   }

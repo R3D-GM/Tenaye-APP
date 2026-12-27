@@ -1,3 +1,4 @@
+import base64
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
@@ -145,10 +146,19 @@ def ask_assistant(
             if (payload.language == "am" or has_amharic)
             else _DISCLAIMER_EN
         )
+    audio_base64: str | None = None
+    if payload.speak:
+        try:
+            wav_bytes = synthesize_speech_wav(answer)
+            audio_base64 = base64.b64encode(wav_bytes).decode("ascii")
+        except GeminiUnavailableError:
+            audio_base64 = None
+
     return AssistantAskResponse(
         answer=answer,
         transcript=transcript,
         disclaimer=disclaimer,
+        audio_base64=audio_base64,
     )
 
 

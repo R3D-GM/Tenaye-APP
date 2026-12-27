@@ -14,12 +14,14 @@ class AssistantAskRequest(BaseModel):
     audio_base64: str | None = Field(default=None, max_length=10_000_000)
     audio_mime_type: str | None = Field(default=None, max_length=100)
     history: list[ChatHistoryItem] = Field(default_factory=list, max_length=10)
+    speak: bool = False
 
 
 class AssistantAskResponse(BaseModel):
     answer: str
     transcript: str | None = None
     disclaimer: str | None = None
+    audio_base64: str | None = None
 
 
 class AssistantSpeakRequest(BaseModel):

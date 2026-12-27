@@ -153,3 +153,26 @@ def test_assistant_ask_uses_confirmed_context(
     assert "not medical advice" in body["disclaimer"]
     assert captured["question"] == "What is my medicine for?"
     assert captured["language"] == "en"
+
+
+def test_assistant_tips_returns_curated_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+    account: tuple[TestClient, str, dict[str, str]],
+) -> None:
+    from app.services.gemini import GeminiUnavailableError
+
+    client, _, tokens = account
+    headers = {"Authorization": f"Bearer {tokens['access_token']}"}
+
+    def _unavailable(**_: object) -> list[dict[str, str]]:
+        raise GeminiUnavailableError("offline")
+
+    monkeypatch.setattr("app.api.v1.assistant.generate_health_tips", _unavailable)
+
+    response = client.get("/api/v1/assistant/tips", headers=headers)
+    assert response.status_code == 200
+    body = response.json()
+    assert body["source"] == "curated"
+    assert len(body["tips"]) >= 3
+    assert "title" in body["tips"][0]
+    assert "body" in body["tips"][0]

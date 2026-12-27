@@ -162,6 +162,8 @@ def answer_health_question(
     confirmed_records: list[dict[str, Any]],
     medications: list[dict[str, Any]],
     language: str = "auto",
+    image_base64: str | None = None,
+    image_mime_type: str | None = None,
 ) -> str:
     settings = get_settings()
     if settings.gemini_api_key is None:
@@ -186,10 +188,10 @@ def answer_health_question(
     prompt = f"""
 You are Tenaye Assistant, a helpful, cautious health-records assistant.
 {language_instruction}
-Answer the user's question using ONLY the confirmed health profile, medications, and confirmed records below plus general, safe medication-literacy guidance.
+Answer the user's question using ONLY the confirmed health profile, medications, confirmed records, and any attached photo below, plus general safe medication-literacy guidance.
 Rules:
 - Never diagnose a condition, prescribe or change dosages, or state that a lab result is normal or dangerous.
-- If information is missing from their confirmed records, say so clearly instead of guessing.
+- If information is missing or unclear, say so clearly instead of guessing.
 - Keep the answer clear, concise, and easy to read (plain text only, no markdown).
 - Always remind the user to confirm medical decisions with a qualified doctor or pharmacist.
 
@@ -200,6 +202,17 @@ User question:
 {question.strip()}
 """
 
+    parts: list[dict[str, Any]] = [{"text": prompt}]
+    if image_base64:
+        parts.append(
+            {
+                "inlineData": {
+                    "mimeType": image_mime_type or "image/jpeg",
+                    "data": image_base64,
+                }
+            }
+        )
+
     url = f"{GEMINI_API_BASE}/models/{settings.gemini_model}:generateContent"
     headers = {
         "Accept": "application/json",
@@ -207,7 +220,7 @@ User question:
         "x-goog-api-key": settings.gemini_api_key.get_secret_value(),
     }
     payload = {
-        "contents": [{"parts": [{"text": prompt}]}],
+        "contents": [{"parts": parts}],
         "generationConfig": {"temperature": 0.2},
     }
 
@@ -231,3 +244,67 @@ User question:
     if not isinstance(text, str) or not text.strip():
         raise GeminiUnavailableError("Gemini returned an empty answer")
     return text.strip()
+
+
+def generate_health_tips(
+    *,
+    profile: dict[str, Any] | None,
+    medications: list[dict[str, Any]],
+) -> list[dict[str, str]]:
+    settings = get_settings()
+    if settings.gemini_api_key is None:
+        raise GeminiUnavailableError("GEMINI_API_KEY is not configured")
+
+    prompt = f"""
+Create 4 short, practical, safe daily health and medication-literacy tips tailored to this user's context.
+Never diagnose, prescribe, or suggest changing medication doses.
+Return ONLY a JSON object with this exact shape:
+{{
+  "tips": [
+    {{"category": "Medication Safety", "title": "Short title", "body": "1-2 sentence practical tip."}}
+  ]
+}}
+
+User context:
+{json.dumps({"profile": profile or {}, "medications": medications}, ensure_ascii=False)}
+"""
+
+    url = f"{GEMINI_API_BASE}/models/{settings.gemini_model}:generateContent"
+    headers = {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "x-goog-api-key": settings.gemini_api_key.get_secret_value(),
+    }
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {
+            "temperature": 0.4,
+            "responseMimeType": "application/json",
+        },
+    }
+
+    try:
+        with httpx.Client(timeout=20.0) as client:
+            response = client.post(url, headers=headers, json=payload)
+        if response.status_code >= 400:
+            raise GeminiUnavailableError(f"Gemini returned HTTP {response.status_code}")
+        body = response.json()
+        content = body["candidates"][0]["content"]["parts"][0]["text"]
+        parsed = _extract_json(content)
+        raw_tips = parsed.get("tips")
+        if not isinstance(raw_tips, list) or not raw_tips:
+            raise ValueError("Empty tips")
+        cleaned: list[dict[str, str]] = []
+        for item in raw_tips[:5]:
+            if not isinstance(item, dict):
+                continue
+            category = str(item.get("category") or "Health Tip").strip()
+            title = str(item.get("title") or "Daily Care").strip()
+            tip_body = str(item.get("body") or "").strip()
+            if tip_body:
+                cleaned.append({"category": category, "title": title, "body": tip_body})
+        if not cleaned:
+            raise ValueError("No valid tips")
+        return cleaned
+    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError, json.JSONDecodeError) as error:
+        raise GeminiUnavailableError("Could not generate tips") from error

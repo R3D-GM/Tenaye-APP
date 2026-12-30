@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import '../../services/health_api_service.dart';
 import '../../theme/app_theme.dart';
 import 'reading_prescription_screen.dart';
 
@@ -9,11 +10,15 @@ import 'reading_prescription_screen.dart';
 class PrescriptionPreviewScreen extends StatefulWidget {
   final XFile image;
   final VoidCallback onRetake;
+  final HealthApiService? api;
+  final VoidCallback? onComplete;
 
   const PrescriptionPreviewScreen({
     super.key,
     required this.image,
     required this.onRetake,
+    this.api,
+    this.onComplete,
   });
 
   @override
@@ -124,6 +129,8 @@ class _PrescriptionPreviewScreenState extends State<PrescriptionPreviewScreen> {
                             builder: (_) => ReadingPrescriptionScreen(
                               image: widget.image,
                               onRetake: widget.onRetake,
+                              api: widget.api,
+                              onComplete: widget.onComplete,
                             ),
                           ),
                         );

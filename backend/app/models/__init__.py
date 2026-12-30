@@ -1,4 +1,4 @@
-from app.models.auth import AuthSession, User
+from app.models.auth import AuthSession, PasswordResetToken, User
 from app.models.document import Document, ExtractionJob
 from app.models.explanation import Explanation
 from app.models.medication import Medication
@@ -14,6 +14,7 @@ __all__ = [
     "ExtractionJob",
     "HealthProfile",
     "Medication",
+    "PasswordResetToken",
     "Reminder",
     "User",
 ]

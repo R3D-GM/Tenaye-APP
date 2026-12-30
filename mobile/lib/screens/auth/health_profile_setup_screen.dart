@@ -128,8 +128,9 @@ class _HealthProfileSetupScreenState extends State<HealthProfileSetupScreen> {
     if (!_formKey.currentState!.validate() || _saving) return;
 
     final data = HealthProfileData(
-      dateOfBirth:
-          _dateOfBirth == null ? null : HealthProfileData.toIsoDate(_dateOfBirth!),
+      dateOfBirth: _dateOfBirth == null
+          ? null
+          : HealthProfileData.toIsoDate(_dateOfBirth!),
       gender: _gender,
       heightCm: _parseNumber(_heightController.text),
       weightKg: _parseNumber(_weightController.text),

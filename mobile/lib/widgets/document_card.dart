@@ -44,7 +44,11 @@ class DocumentCard extends StatelessWidget {
                           fontSize: 12.5, color: AppColors.textSecondary),
                     ),
                     const SizedBox(height: 8),
-                    RecordStatusChip(confirmed: record.confirmed),
+                    RecordStatusChip(
+                      confirmed: record.confirmed,
+                      rejected: record.isRejected,
+                      documentStatus: record.documentStatus,
+                    ),
                   ],
                 ),
               ),
@@ -57,26 +61,59 @@ class DocumentCard extends StatelessWidget {
   }
 }
 
-/// Small "Confirmed" / "Needs review" label.
+/// Small "Confirmed" / "Needs review" / "Rejected" / "Processing" label.
 class RecordStatusChip extends StatelessWidget {
   final bool confirmed;
+  final bool rejected;
+  final String? documentStatus;
 
-  const RecordStatusChip({super.key, required this.confirmed});
+  const RecordStatusChip({
+    super.key,
+    required this.confirmed,
+    this.rejected = false,
+    this.documentStatus,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final String label;
+    final Color bg;
+    final Color fg;
+
+    if (confirmed) {
+      label = 'Confirmed';
+      bg = AppColors.accentSoft;
+      fg = AppColors.accent;
+    } else if (rejected) {
+      label = 'Rejected';
+      bg = const Color(0xFFFDECEC);
+      fg = Colors.red.shade700;
+    } else if (documentStatus == 'failed') {
+      label = 'Could not read';
+      bg = const Color(0xFFFDECEC);
+      fg = Colors.red.shade700;
+    } else if (documentStatus == 'uploaded' || documentStatus == 'processing') {
+      label = 'Not processed';
+      bg = AppColors.iconBubble;
+      fg = AppColors.textSecondary;
+    } else {
+      label = 'Needs review';
+      bg = AppColors.warningBackground;
+      fg = AppColors.warningText;
+    }
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
-        color: confirmed ? AppColors.accentSoft : AppColors.warningBackground,
+        color: bg,
         borderRadius: BorderRadius.circular(999),
       ),
       child: Text(
-        confirmed ? 'Confirmed' : 'Needs review',
+        label,
         style: TextStyle(
           fontSize: 11,
           fontWeight: FontWeight.w700,
-          color: confirmed ? AppColors.accent : AppColors.warningText,
+          color: fg,
         ),
       ),
     );

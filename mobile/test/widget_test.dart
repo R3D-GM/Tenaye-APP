@@ -15,9 +15,11 @@ class _MemoryRefreshTokenStore implements RefreshTokenStore {
 }
 
 void main() {
-  testWidgets('App opens sign-in when no saved session exists', (WidgetTester tester) async {
+  testWidgets('App opens sign-in when no saved session exists',
+      (WidgetTester tester) async {
     final authService = AuthService(
-      client: MockClient((_) async => throw StateError('Unexpected HTTP request')),
+      client:
+          MockClient((_) async => throw StateError('Unexpected HTTP request')),
       tokenStore: _MemoryRefreshTokenStore(),
     );
     await tester.pumpWidget(TenayeApp(authService: authService));

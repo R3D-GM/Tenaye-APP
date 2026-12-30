@@ -1,4 +1,6 @@
+import base64
 import json
+import struct
 from dataclasses import dataclass
 from typing import Any
 
@@ -153,3 +155,276 @@ Confirmed record JSON:
     if not isinstance(text, str) or not text.strip():
         raise GeminiUnavailableError("Gemini returned an empty explanation")
     return text.strip()
+
+
+def answer_health_question(
+    *,
+    question: str,
+    profile: dict[str, Any] | None,
+    confirmed_records: list[dict[str, Any]],
+    medications: list[dict[str, Any]],
+    language: str = "auto",
+    image_base64: str | None = None,
+    image_mime_type: str | None = None,
+    audio_base64: str | None = None,
+    audio_mime_type: str | None = None,
+    history: list[dict[str, str]] | None = None,
+) -> tuple[str, str | None, bool]:
+    settings = get_settings()
+    if settings.gemini_api_key is None:
+        raise GeminiUnavailableError("GEMINI_API_KEY is not configured")
+
+    language_instruction = (
+        "Reply in natural, warm, everyday Amharic."
+        if language == "am"
+        else (
+            "Reply in natural, warm, plain English."
+            if language == "en"
+            else "Reply in the exact same language as the user's message or voice (natural Amharic or natural English)."
+        )
+    )
+
+    context_payload = {
+        "health_profile": profile or {},
+        "confirmed_medications": medications,
+        "confirmed_records": confirmed_records,
+    }
+
+    history_text = ""
+    if history:
+        turns = [
+            f"User: {h.get('question', '')}\nAssistant: {h.get('answer', '')}"
+            for h in history[-6:]
+        ]
+        history_text = "\nRecent conversation:\n" + "\n".join(turns) + "\n"
+
+    user_prompt = question.strip() or "(The user spoke in the attached audio.)"
+
+    prompt = f"""
+You are Tenaye, a warm, friendly, and helpful personal health companion.
+{language_instruction}
+
+How to respond:
+- Be natural, human, and conversational — NOT robotic.
+- If the user says something casual (like "hi", "thank you", "ok", "ሰላም", "አመሰግናለሁ"), respond warmly and briefly like a friendly person (for example: "You're welcome! Let me know if you need anything else." or "ምንም አይደል! ሌላ የሚያስፈልግዎት ነገር ካለ ይጠይቁኝ።"). Do NOT say "I am an AI assistant" or add medical disclaimers to casual messages.
+- When answering health, medication, or record questions, use the user's confirmed profile, medications, records, and any attached photo/audio, plus clear everyday health literacy.
+- Safety rule: never diagnose a condition, prescribe or change dosages, or claim a lab result is normal/dangerous. If something is missing from their records, say so naturally.
+- Keep answers concise, clear, and easy to read (plain text only, no markdown).
+
+Return ONLY a JSON object with this exact shape:
+{{
+  "transcript": "If audio was provided, write what the user said in their language; otherwise null",
+  "answer": "Your natural, helpful reply",
+  "include_disclaimer": true or false (true ONLY when discussing medications, symptoms, diagnoses, or medical records; false for greetings, thanks, or casual chat)
+}}
+
+User's confirmed context:
+{json.dumps(context_payload, ensure_ascii=False)}
+{history_text}
+User message:
+{user_prompt}
+"""
+
+    parts: list[dict[str, Any]] = [{"text": prompt}]
+    if image_base64:
+        parts.append(
+            {
+                "inlineData": {
+                    "mimeType": image_mime_type or "image/jpeg",
+                    "data": image_base64,
+                }
+            }
+        )
+    if audio_base64:
+        parts.append(
+            {
+                "inlineData": {
+                    "mimeType": audio_mime_type or "audio/mp4",
+                    "data": audio_base64,
+                }
+            }
+        )
+
+    url = f"{GEMINI_API_BASE}/models/{settings.gemini_model}:generateContent"
+    headers = {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "x-goog-api-key": settings.gemini_api_key.get_secret_value(),
+    }
+    payload = {
+        "contents": [{"parts": parts}],
+        "generationConfig": {
+            "temperature": 0.4,
+            "responseMimeType": "application/json",
+        },
+    }
+
+    last_error: Exception | None = None
+    for attempt in range(2):
+        try:
+            with httpx.Client(timeout=25.0) as client:
+                response = client.post(url, headers=headers, json=payload)
+            break
+        except httpx.TimeoutException as error:
+            last_error = error
+            if attempt == 1:
+                raise GeminiUnavailableError("Gemini request timed out") from error
+        except httpx.HTTPError as error:
+            raise GeminiUnavailableError("Gemini request failed") from error
+    else:
+        raise GeminiUnavailableError("Gemini request timed out") from last_error
+
+    if response.status_code >= 400:
+        raise GeminiUnavailableError(f"Gemini returned HTTP {response.status_code}")
+
+    try:
+        body = response.json()
+        raw_text = body["candidates"][0]["content"]["parts"][0]["text"]
+        parsed = _extract_json(raw_text)
+        answer = str(parsed.get("answer") or "").strip()
+        transcript_raw = parsed.get("transcript")
+        transcript = (
+            str(transcript_raw).strip()
+            if isinstance(transcript_raw, str) and transcript_raw.strip()
+            else None
+        )
+        include_disclaimer = bool(parsed.get("include_disclaimer", False))
+    except (KeyError, IndexError, TypeError, json.JSONDecodeError) as error:
+        raise GeminiUnavailableError("Gemini returned an invalid response") from error
+
+    if not answer:
+        raise GeminiUnavailableError("Gemini returned an empty answer")
+    return answer, transcript, include_disclaimer
+
+
+def _pcm_to_wav(pcm_bytes: bytes, sample_rate: int = 24000) -> bytes:
+    num_channels = 1
+    bits_per_sample = 16
+    byte_rate = sample_rate * num_channels * bits_per_sample // 8
+    block_align = num_channels * bits_per_sample // 8
+    data_size = len(pcm_bytes)
+    header = struct.pack(
+        "<4sI4s4sIHHIIHH4sI",
+        b"RIFF",
+        36 + data_size,
+        b"WAVE",
+        b"fmt ",
+        16,
+        1,
+        num_channels,
+        sample_rate,
+        byte_rate,
+        block_align,
+        bits_per_sample,
+        b"data",
+        data_size,
+    )
+    return header + pcm_bytes
+
+
+def synthesize_speech_wav(text: str) -> bytes:
+    settings = get_settings()
+    if settings.gemini_api_key is None:
+        raise GeminiUnavailableError("GEMINI_API_KEY is not configured")
+
+    url = f"{GEMINI_API_BASE}/models/gemini-2.5-flash-preview-tts:generateContent"
+    headers = {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "x-goog-api-key": settings.gemini_api_key.get_secret_value(),
+    }
+    payload = {
+        "contents": [{"parts": [{"text": text.strip()}]}],
+        "generationConfig": {
+            "responseModalities": ["AUDIO"],
+            "speechConfig": {
+                "voiceConfig": {
+                    "prebuiltVoiceConfig": {"voiceName": "Aoede"},
+                }
+            },
+        },
+    }
+
+    try:
+        with httpx.Client(timeout=30.0) as client:
+            response = client.post(url, headers=headers, json=payload)
+    except httpx.TimeoutException as error:
+        raise GeminiUnavailableError("Gemini TTS timed out") from error
+    except httpx.HTTPError as error:
+        raise GeminiUnavailableError("Gemini TTS failed") from error
+
+    if response.status_code >= 400:
+        raise GeminiUnavailableError(f"Gemini TTS returned HTTP {response.status_code}")
+
+    try:
+        body = response.json()
+        inline = body["candidates"][0]["content"]["parts"][0]["inlineData"]
+        pcm_bytes = base64.b64decode(inline["data"])
+    except (KeyError, IndexError, TypeError, ValueError) as error:
+        raise GeminiUnavailableError("Gemini TTS returned invalid audio") from error
+
+    return _pcm_to_wav(pcm_bytes, sample_rate=24000)
+
+
+def generate_health_tips(
+    *,
+    profile: dict[str, Any] | None,
+    medications: list[dict[str, Any]],
+) -> list[dict[str, str]]:
+    settings = get_settings()
+    if settings.gemini_api_key is None:
+        raise GeminiUnavailableError("GEMINI_API_KEY is not configured")
+
+    prompt = f"""
+Create 4 short, practical, safe daily health and medication-literacy tips tailored to this user's context.
+Never diagnose, prescribe, or suggest changing medication doses.
+Return ONLY a JSON object with this exact shape:
+{{
+  "tips": [
+    {{"category": "Medication Safety", "title": "Short title", "body": "1-2 sentence practical tip."}}
+  ]
+}}
+
+User context:
+{json.dumps({"profile": profile or {}, "medications": medications}, ensure_ascii=False)}
+"""
+
+    url = f"{GEMINI_API_BASE}/models/{settings.gemini_model}:generateContent"
+    headers = {
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "x-goog-api-key": settings.gemini_api_key.get_secret_value(),
+    }
+    payload = {
+        "contents": [{"parts": [{"text": prompt}]}],
+        "generationConfig": {
+            "temperature": 0.4,
+            "responseMimeType": "application/json",
+        },
+    }
+
+    try:
+        with httpx.Client(timeout=20.0) as client:
+            response = client.post(url, headers=headers, json=payload)
+        if response.status_code >= 400:
+            raise GeminiUnavailableError(f"Gemini returned HTTP {response.status_code}")
+        body = response.json()
+        content = body["candidates"][0]["content"]["parts"][0]["text"]
+        parsed = _extract_json(content)
+        raw_tips = parsed.get("tips")
+        if not isinstance(raw_tips, list) or not raw_tips:
+            raise ValueError("Empty tips")
+        cleaned: list[dict[str, str]] = []
+        for item in raw_tips[:5]:
+            if not isinstance(item, dict):
+                continue
+            category = str(item.get("category") or "Health Tip").strip()
+            title = str(item.get("title") or "Daily Care").strip()
+            tip_body = str(item.get("body") or "").strip()
+            if tip_body:
+                cleaned.append({"category": category, "title": title, "body": tip_body})
+        if not cleaned:
+            raise ValueError("No valid tips")
+        return cleaned
+    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError, json.JSONDecodeError) as error:
+        raise GeminiUnavailableError("Could not generate tips") from error

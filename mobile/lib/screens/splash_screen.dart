@@ -59,7 +59,8 @@ class _SplashScreenState extends State<SplashScreen> {
       if (!mounted) return;
       setState(() {
         _isCheckingSession = false;
-        _restoreError = 'Could not restore your session. Check your connection.';
+        _restoreError =
+            'Could not restore your session. Check your connection.';
       });
     }
   }

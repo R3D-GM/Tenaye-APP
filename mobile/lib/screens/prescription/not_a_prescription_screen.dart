@@ -1,9 +1,21 @@
 import 'package:flutter/material.dart';
+
+import '../../services/health_api_service.dart';
+import '../../services/local_db.dart';
 import '../../theme/app_theme.dart';
 
 /// Opened from the review screen when the document is not a prescription.
 class NotAPrescriptionScreen extends StatefulWidget {
-  const NotAPrescriptionScreen({super.key});
+  final String? recordId;
+  final HealthApiService? api;
+  final VoidCallback? onComplete;
+
+  const NotAPrescriptionScreen({
+    super.key,
+    this.recordId,
+    this.api,
+    this.onComplete,
+  });
 
   @override
   State<NotAPrescriptionScreen> createState() => _NotAPrescriptionScreenState();
@@ -11,6 +23,9 @@ class NotAPrescriptionScreen extends StatefulWidget {
 
 class _NotAPrescriptionScreenState extends State<NotAPrescriptionScreen> {
   final TextEditingController _reason = TextEditingController();
+  late final HealthApiService _api = widget.api ?? HealthApiService();
+  bool _rejecting = false;
+  String? _error;
 
   @override
   void dispose() {
@@ -18,17 +33,50 @@ class _NotAPrescriptionScreenState extends State<NotAPrescriptionScreen> {
     super.dispose();
   }
 
-  void _reject() {
-    // TODO: call HealthApiService.rejectRecord(recordId), and send _reason.text
-    final navigator = Navigator.of(context);
-    final messenger = ScaffoldMessenger.of(context);
-    navigator.pop(); // this screen
-    navigator.pop(); // the review screen
-    messenger.showSnackBar(
-      const SnackBar(
-        content: Text('Record rejected. Please upload the correct prescription.'),
-      ),
-    );
+  Future<void> _reject() async {
+    final recordId = widget.recordId;
+    if (recordId == null || recordId.isEmpty) {
+      if (!mounted) return;
+      final navigator = Navigator.of(context);
+      final messenger = ScaffoldMessenger.of(context);
+      navigator.pop();
+      navigator.pop();
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('No backend record ID found for this item.'),
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      _rejecting = true;
+      _error = null;
+    });
+    try {
+      await _api.rejectRecord(recordId);
+      await LocalDb.instance.deleteReviewDraft(recordId);
+      if (!mounted) return;
+      final navigator = Navigator.of(context);
+      final messenger = ScaffoldMessenger.of(context);
+      widget.onComplete?.call();
+      navigator.pop(); // this screen
+      navigator.pop(); // the review screen
+      messenger.showSnackBar(
+        const SnackBar(
+          content:
+              Text('Record rejected. Please upload the correct prescription.'),
+        ),
+      );
+    } on HealthApiException catch (error) {
+      if (mounted) {
+        setState(() => _error = error.message);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _rejecting = false);
+      }
+    }
   }
 
   @override
@@ -54,10 +102,10 @@ class _NotAPrescriptionScreenState extends State<NotAPrescriptionScreen> {
                 controller: _reason,
                 minLines: 4,
                 maxLines: 6,
-                style: const TextStyle(
-                    fontSize: 15, color: AppColors.textPrimary),
+                style:
+                    const TextStyle(fontSize: 15, color: AppColors.textPrimary),
                 decoration: InputDecoration(
-                  hintText: 'What\'s wrong? (optional)',
+                  hintText: 'What\'s wrong? (optional — not stored yet)',
                   hintStyle: const TextStyle(color: AppColors.textMuted),
                   filled: true,
                   fillColor: Colors.white,
@@ -73,11 +121,18 @@ class _NotAPrescriptionScreenState extends State<NotAPrescriptionScreen> {
                   ),
                 ),
               ),
+              if (_error != null) ...[
+                const SizedBox(height: 12),
+                Text(
+                  _error!,
+                  style: const TextStyle(color: Colors.redAccent),
+                ),
+              ],
               const SizedBox(height: 18),
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton(
-                  onPressed: _reject,
+                  onPressed: _rejecting ? null : _reject,
                   style: OutlinedButton.styleFrom(
                     foregroundColor: Colors.red.shade700,
                     side: const BorderSide(color: Color(0xFFE7C9C9)),
@@ -85,17 +140,24 @@ class _NotAPrescriptionScreenState extends State<NotAPrescriptionScreen> {
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12)),
                   ),
-                  child: const Text(
-                    'Reject this record',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-                  ),
+                  child: _rejecting
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text(
+                          'Reject this record',
+                          style: TextStyle(
+                              fontSize: 15, fontWeight: FontWeight.w600),
+                        ),
                 ),
               ),
               const SizedBox(height: 10),
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
-                  onPressed: () => Navigator.pop(context),
+                  onPressed: _rejecting ? null : () => Navigator.pop(context),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.accent,
                     foregroundColor: Colors.white,

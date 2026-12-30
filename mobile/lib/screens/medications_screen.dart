@@ -1,88 +1,141 @@
 import 'package:flutter/material.dart';
 
-import '../models/prescription_record.dart';
 import '../models/reminder_time.dart';
+import '../services/health_api_service.dart';
+import '../services/local_db.dart';
+import '../services/notification_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/medication_card.dart';
 import 'medications/medication_detail_screen.dart';
 
-/// Medications: UI only.
-///
-/// Medications only ever come from confirmed prescriptions (no manual
-/// "add medication" entry in this app), so the empty state points the
-/// user back to Documents instead of offering an add button.
-class MedicationsScreen extends StatelessWidget {
-  const MedicationsScreen({super.key, this.onGoToDocuments});
+class MedicationsScreen extends StatefulWidget {
+  const MedicationsScreen({super.key, this.api, this.onGoToDocuments});
+
+  final HealthApiService? api;
 
   /// Called by the empty state's "Go to Documents" button.
   final VoidCallback? onGoToDocuments;
 
-  // TODO: replace with HealthApiService.listMedications().
-  // Make this list empty ([]) to preview the empty state.
-  static const List<_MockMedication> _mockMedications = [
-    _MockMedication(
-      name: 'Amoxicillin 500mg',
-      frequency: 'Twice a day',
-      duration: '7 days',
-      nextTimeLabel: '2:00 PM',
-      reminders: [
-        ReminderTime(TimeOfDay(hour: 8, minute: 0)),
-        ReminderTime(TimeOfDay(hour: 20, minute: 0)),
-      ],
-      source: PrescriptionRecord(
-        medicationName: 'Amoxicillin',
-        dosage: '500mg',
-        frequency: 'Twice a day',
-        duration: '7 days',
-        doctor: 'Dr. Alemu',
-        facility: 'St. Paul\'s Hospital',
-        dateLabel: 'Nov 20',
-        confirmed: true,
-      ),
-    ),
-    _MockMedication(
-      name: 'Ibuprofen 200mg',
-      frequency: 'As needed',
-      duration: '',
-      nextTimeLabel: null,
-      reminders: [],
-      source: PrescriptionRecord(
-        medicationName: 'Ibuprofen',
-        dosage: '200mg',
-        frequency: 'As needed',
-        duration: '',
-        doctor: 'Dr. Fikru',
-        facility: 'Bethzatha Clinic',
-        dateLabel: 'Nov 2',
-        confirmed: true,
-      ),
-    ),
-  ];
+  @override
+  State<MedicationsScreen> createState() => _MedicationsScreenState();
+}
+
+class _MedicationsScreenState extends State<MedicationsScreen> {
+  late final HealthApiService _api = widget.api ?? HealthApiService();
+  List<Map<String, dynamic>> _medications = [];
+  List<Map<String, dynamic>> _reminders = [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final results = await Future.wait([
+        _api.listMedications(),
+        _api.listReminders(),
+      ]);
+      await LocalDb.instance.upsertMedications(results[0]);
+      await LocalDb.instance.upsertReminders(results[1]);
+      await NotificationService.instance.syncReminders(
+        medications: results[0],
+        reminders: results[1],
+      );
+      if (!mounted) return;
+      setState(() {
+        _medications = results[0];
+        _reminders = results[1];
+        _loading = false;
+      });
+    } on HealthApiException catch (error) {
+      final cachedMeds = await LocalDb.instance.getMedications();
+      final cachedRems = await LocalDb.instance.getReminders();
+      if (!mounted) return;
+      if (cachedMeds.isNotEmpty) {
+        setState(() {
+          _medications = cachedMeds;
+          _reminders = cachedRems;
+          _loading = false;
+        });
+      } else {
+        setState(() {
+          _error = error.message;
+          _loading = false;
+        });
+      }
+    }
+  }
+
+  List<ReminderTime> _remindersFor(String medicationId) {
+    final list = _reminders
+        .where((r) => r['medication_id']?.toString() == medicationId)
+        .map(ReminderTime.fromJson)
+        .toList();
+    list.sort((a, b) => (a.time.hour * 60 + a.time.minute)
+        .compareTo(b.time.hour * 60 + b.time.minute));
+    return list;
+  }
+
+  String? _nextTimeLabel(BuildContext context, List<ReminderTime> reminders) {
+    final enabled = reminders.where((r) => r.enabled).toList();
+    if (enabled.isEmpty) return null;
+    final now = TimeOfDay.now();
+    final nowMinutes = now.hour * 60 + now.minute;
+    final upcoming = enabled.firstWhere(
+      (r) => r.time.hour * 60 + r.time.minute >= nowMinutes,
+      orElse: () => enabled.first,
+    );
+    return upcoming.time.format(context);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final bool hasMedications = _mockMedications.isNotEmpty;
-
     return Scaffold(
       body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 14, 20, 12),
-              child: Text(
-                'Medications',
-                style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
-                ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 12, 12),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Medications',
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Refresh',
+                    onPressed: _load,
+                    icon: const Icon(Icons.refresh,
+                        color: AppColors.textSecondary),
+                  ),
+                ],
               ),
             ),
             Expanded(
-              child: hasMedications
-                  ? _buildMedicationList()
-                  : _buildEmptyState(context),
+              child: _loading
+                  ? const Center(
+                      child: CircularProgressIndicator(color: AppColors.accent),
+                    )
+                  : _error != null
+                      ? _buildErrorState()
+                      : _medications.isEmpty
+                          ? _buildEmptyState(context)
+                          : _buildMedicationList(),
             ),
           ],
         ),
@@ -91,32 +144,78 @@ class MedicationsScreen extends StatelessWidget {
   }
 
   Widget _buildMedicationList() {
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-      itemCount: _mockMedications.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 10),
-      itemBuilder: (context, index) {
-        final med = _mockMedications[index];
-        return MedicationCard(
-          name: med.name,
-          frequency: med.frequency,
-          nextTimeLabel: med.nextTimeLabel,
-          onTap: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(
-                builder: (_) => MedicationDetailScreen(
-                  name: med.name,
-                  frequency: med.frequency,
-                  duration: med.duration,
-                  reminders: med.reminders,
-                  sourceRecord: med.source,
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView.separated(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        itemCount: _medications.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 10),
+        itemBuilder: (context, index) {
+          final med = _medications[index];
+          final medId = med['id']?.toString() ?? '';
+          final name = med['name']?.toString() ?? 'Medication';
+          final dosage = med['dosage']?.toString().trim() ?? '';
+          final frequency = med['frequency']?.toString().trim() ?? '';
+          final duration = med['duration']?.toString().trim() ?? '';
+          final instructions = med['instructions']?.toString().trim() ?? '';
+          final displayName = dosage.isEmpty ? name : '$name $dosage';
+          final reminders = _remindersFor(medId);
+
+          return MedicationCard(
+            name: displayName,
+            frequency:
+                frequency.isEmpty ? 'From confirmed prescription' : frequency,
+            nextTimeLabel: _nextTimeLabel(context, reminders),
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => MedicationDetailScreen(
+                    medicationId: medId,
+                    name: displayName,
+                    frequency: frequency,
+                    duration: duration,
+                    instructions: instructions,
+                    reminders: reminders,
+                    api: _api,
+                    onRemindersChanged: _load,
+                  ),
                 ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildErrorState() {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.cloud_off_outlined,
+                size: 44, color: AppColors.textMuted),
+            const SizedBox(height: 14),
+            Text(
+              _error!,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: AppColors.textSecondary),
+            ),
+            const SizedBox(height: 16),
+            ElevatedButton(
+              onPressed: _load,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.accent,
+                foregroundColor: Colors.white,
               ),
-            );
-          },
-        );
-      },
+              child: const Text('Retry'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -157,7 +256,7 @@ class MedicationsScreen extends StatelessWidget {
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
-                onPressed: onGoToDocuments,
+                onPressed: widget.onGoToDocuments,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.accent,
                   foregroundColor: Colors.white,
@@ -177,22 +276,4 @@ class MedicationsScreen extends StatelessWidget {
       ),
     );
   }
-}
-
-class _MockMedication {
-  final String name;
-  final String frequency;
-  final String duration;
-  final String? nextTimeLabel;
-  final List<ReminderTime> reminders;
-  final PrescriptionRecord? source;
-
-  const _MockMedication({
-    required this.name,
-    required this.frequency,
-    required this.duration,
-    required this.nextTimeLabel,
-    required this.reminders,
-    required this.source,
-  });
 }

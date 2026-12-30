@@ -177,6 +177,17 @@ Explanation accuracy evaluation.
 Safety and reliability testing.
 
 
+<<<<<<< HEAD
+=======
+- [x] FastAPI health endpoint is available at `GET /health`.
+- [x] Database models and migrations.
+- [x] OCR provider selection and integration (PaddleOCR + Gemini extraction).
+- [x] Authentication (register, login, refresh, logout, forgot/reset password, change password, delete account) and health profile.
+- [x] Upload, review, confirm/reject flow, and original document viewer.
+- [x] English and Amharic explanations, AI assistant chat, voice mode, and AI health tips.
+- [x] Medications, reminders, local notifications, Emergency Health Card, and PDF export.
+- [x] Offline SQLite cache, pending uploads queue, review drafts, and `/api/v1/sync/pull`.
+>>>>>>> origin/main
 
 
 ## Contributing

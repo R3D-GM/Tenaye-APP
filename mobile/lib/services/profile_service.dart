@@ -3,12 +3,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'api_config.dart';
 import 'auth_service.dart';
-
-const _defaultApiBaseUrl = String.fromEnvironment(
-  'API_BASE_URL',
-  defaultValue: 'http://127.0.0.1:8000',
-);
 
 class ProfileApiException implements Exception {
   const ProfileApiException(this.message, {this.statusCode});
@@ -48,7 +44,14 @@ class HealthProfileData {
   final String? emergencyContactRelation;
 
   static const List<String> bloodTypes = [
-    'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-',
+    'A+',
+    'A-',
+    'B+',
+    'B-',
+    'AB+',
+    'AB-',
+    'O+',
+    'O-',
   ];
 
   /// Values the backend accepts, with the text we show to people.
@@ -61,8 +64,18 @@ class HealthProfileData {
   };
 
   static const List<String> _months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
   ];
 
   /// "12 Mar 1998"
@@ -146,14 +159,13 @@ class ProfileService {
     String? apiBaseUrl,
   })  : _client = client ?? http.Client(),
         _authService = authService ?? AuthService.instance,
-        _apiBaseUrl = (apiBaseUrl ?? _defaultApiBaseUrl).replaceFirst(
-          RegExp(r'/+$'),
-          '',
-        );
+        _apiBaseUrlOverride = apiBaseUrl?.replaceFirst(RegExp(r'/+$'), '');
 
   final http.Client _client;
   final AuthService _authService;
-  final String _apiBaseUrl;
+  final String? _apiBaseUrlOverride;
+
+  String get _apiBaseUrl => _apiBaseUrlOverride ?? ApiConfig.baseUrl;
 
   Uri get _uri => Uri.parse('$_apiBaseUrl/api/v1/profile');
 
@@ -192,7 +204,7 @@ class ProfileService {
 
       final bool refreshed;
       try {
-        refreshed = await _authService.restoreSession();
+        refreshed = await _authService.refreshAccessToken();
       } on AuthApiException catch (authError) {
         throw ProfileApiException(
           authError.message,
@@ -213,7 +225,8 @@ class ProfileService {
     }
 
     try {
-      final response = await request(token).timeout(const Duration(seconds: 20));
+      final response =
+          await request(token).timeout(const Duration(seconds: 20));
       _ensureSuccess(response);
       return response;
     } on TimeoutException {
@@ -242,10 +255,12 @@ class ProfileService {
     try {
       decoded = jsonDecode(utf8.decode(response.bodyBytes));
     } on FormatException {
-      throw const ProfileApiException('The server returned an invalid response.');
+      throw const ProfileApiException(
+          'The server returned an invalid response.');
     }
     if (decoded is! Map<String, dynamic>) {
-      throw const ProfileApiException('The server returned an invalid response.');
+      throw const ProfileApiException(
+          'The server returned an invalid response.');
     }
     return decoded;
   }

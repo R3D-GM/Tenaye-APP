@@ -4,6 +4,7 @@ import '../../services/auth_service.dart';
 import '../../services/profile_service.dart';
 import '../../theme/app_theme.dart';
 import '../main_layout.dart';
+import '../../widgets/app_bar_logo.dart';
 
 /// The health profile form. It has two uses:
 ///  - right after sign in or sign up ("Step 2 of 2"), and
@@ -261,7 +262,7 @@ class _HealthProfileSetupScreenState extends State<HealthProfileSetupScreen> {
     final editing = widget.isEditing;
 
     return Scaffold(
-      appBar: editing ? AppBar(title: const Text('Edit health profile')) : null,
+      appBar: editing ? AppBar(title: const Text('Edit health profile'), actions: const [AppBarLogo()]) : null,
       body: SafeArea(
         child: SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(24, editing ? 8 : 28, 24, 28),

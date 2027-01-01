@@ -6,6 +6,7 @@ import '../services/local_db.dart';
 import '../services/notification_service.dart';
 import '../services/profile_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/green_header.dart';
 import '../widgets/profile_row.dart';
 import 'auth/health_profile_setup_screen.dart';
 import 'emergency_card_screen.dart';
@@ -261,135 +262,138 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final user = (widget.authService ?? AuthService.instance).currentUser;
 
     return Scaffold(
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
-          children: [
-            const Text(
-              'Profile',
-              style: TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 20),
-            _buildAvatarHeader(
+      body: Column(
+        children: [
+          GreenHeader(
+            title: 'Profile',
+            subtitle: 'Your details and settings',
+            child: _buildAvatarHeader(
               user?.fullName ?? 'Your name',
               user?.email ?? '',
             ),
-            const SizedBox(height: 24),
-
-            // Health information
-            Row(
+          ),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
               children: [
-                const Expanded(
-                  child: Text(
-                    'Health information',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary,
-                    ),
-                  ),
-                ),
-                if (_profile != null)
-                  TextButton(
-                    onPressed: _edit,
-                    child: const Text(
-                      'Edit',
-                      style: TextStyle(
-                        color: AppColors.accent,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            _buildHealthCard(),
-            const SizedBox(height: 16),
-            if (_profile != null) ...[
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                decoration: _cardDecoration,
-                child: ProfileRow(
-                  label: 'Emergency Health Card',
-                  value: 'View & share PDF',
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (_) => EmergencyCardScreen(
-                          fullName: user?.fullName ?? 'Tenaye User',
-                          email: user?.email ?? '',
-                          profile: _profile!,
+                // Health information
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Health information',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textPrimary,
                         ),
                       ),
-                    );
-                  },
+                    ),
+                    if (_profile != null)
+                      TextButton(
+                        onPressed: _edit,
+                        child: const Text(
+                          'Edit',
+                          style: TextStyle(
+                            color: AppColors.accent,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
-              ),
-              const SizedBox(height: 16),
-            ],
-            _buildSettingsCard(),
-            const SizedBox(height: 20),
-            _buildLogoutButton(context),
-            const SizedBox(height: 10),
-            TextButton(
-              onPressed: _deleteAccount,
-              style: TextButton.styleFrom(foregroundColor: Colors.redAccent),
-              child: const Text('Delete account'),
+                const SizedBox(height: 8),
+                _buildHealthCard(),
+                const SizedBox(height: 16),
+                if (_profile != null) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    decoration: BoxDecoration(
+                      color: AppColors.accentSoft,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: ProfileRow(
+                      label: 'Emergency Health Card',
+                      value: 'View & share PDF',
+                      onTap: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => EmergencyCardScreen(
+                              fullName: user?.fullName ?? 'Tenaye User',
+                              email: user?.email ?? '',
+                              profile: _profile!,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                ],
+                _buildSettingsCard(),
+                const SizedBox(height: 20),
+                _buildLogoutButton(context),
+                const SizedBox(height: 10),
+                TextButton(
+                  onPressed: _deleteAccount,
+                  style:
+                      TextButton.styleFrom(foregroundColor: Colors.redAccent),
+                  child: const Text('Delete account'),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 
   Widget _buildAvatarHeader(String displayName, String displayEmail) {
-    return Row(
-      children: [
-        Container(
-          width: 52,
-          height: 52,
-          decoration: const BoxDecoration(
-            color: AppColors.accentSoft,
-            shape: BoxShape.circle,
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        children: [
+          const CircleAvatar(
+            radius: 18,
+            backgroundColor: AppColors.accentSoft,
+            child: Icon(Icons.person, color: AppColors.accent, size: 20),
           ),
-          alignment: Alignment.center,
-          child: const Icon(Icons.person, color: AppColors.accent, size: 26),
-        ),
-        const SizedBox(width: 14),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                displayName,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  displayName,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                displayEmail,
-                style: const TextStyle(
-                    fontSize: 12.5, color: AppColors.textSecondary),
-              ),
-            ],
+                const SizedBox(height: 2),
+                Text(
+                  displayEmail,
+                  style: const TextStyle(
+                      fontSize: 12.5, color: AppColors.textSecondary),
+                ),
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
   BoxDecoration get _cardDecoration => BoxDecoration(
         color: AppColors.cardBackground,
-        border: Border.all(color: AppColors.cardBorder),
-        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.accentSoft, width: 1.5),
+        borderRadius: BorderRadius.circular(16),
       );
 
   Widget _buildHealthCard() {

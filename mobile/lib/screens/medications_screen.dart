@@ -9,12 +9,24 @@ import '../widgets/medication_card.dart';
 import 'medications/medication_detail_screen.dart';
 
 class MedicationsScreen extends StatefulWidget {
-  const MedicationsScreen({super.key, this.api, this.onGoToDocuments});
+  const MedicationsScreen({
+    super.key,
+    this.api,
+    this.onGoToDocuments,
+    this.embedded = false,
+    this.onCount,
+  });
 
   final HealthApiService? api;
 
   /// Called by the empty state's "Go to Documents" button.
   final VoidCallback? onGoToDocuments;
+
+  /// True inside My Care, where the screen already has a header.
+  final bool embedded;
+
+  /// Tells My Care how many medicines were loaded.
+  final ValueChanged<int>? onCount;
 
   @override
   State<MedicationsScreen> createState() => _MedicationsScreenState();
@@ -55,6 +67,7 @@ class _MedicationsScreenState extends State<MedicationsScreen> {
         _reminders = results[1];
         _loading = false;
       });
+      widget.onCount?.call(_medications.length);
     } on HealthApiException catch (error) {
       final cachedMeds = await LocalDb.instance.getMedications();
       final cachedRems = await LocalDb.instance.getReminders();
@@ -65,6 +78,7 @@ class _MedicationsScreenState extends State<MedicationsScreen> {
           _reminders = cachedRems;
           _loading = false;
         });
+        widget.onCount?.call(_medications.length);
       } else {
         setState(() {
           _error = error.message;
@@ -98,6 +112,18 @@ class _MedicationsScreenState extends State<MedicationsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final content = _loading
+        ? const Center(
+            child: CircularProgressIndicator(color: AppColors.accent),
+          )
+        : _error != null
+            ? _buildErrorState()
+            : _medications.isEmpty
+                ? _buildEmptyState(context)
+                : _buildMedicationList();
+
+    if (widget.embedded) return content;
+
     return Scaffold(
       body: SafeArea(
         child: Column(
@@ -126,17 +152,7 @@ class _MedicationsScreenState extends State<MedicationsScreen> {
                 ],
               ),
             ),
-            Expanded(
-              child: _loading
-                  ? const Center(
-                      child: CircularProgressIndicator(color: AppColors.accent),
-                    )
-                  : _error != null
-                      ? _buildErrorState()
-                      : _medications.isEmpty
-                          ? _buildEmptyState(context)
-                          : _buildMedicationList(),
-            ),
+            Expanded(child: content),
           ],
         ),
       ),
@@ -147,7 +163,8 @@ class _MedicationsScreenState extends State<MedicationsScreen> {
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView.separated(
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
         itemCount: _medications.length,
         separatorBuilder: (_, __) => const SizedBox(height: 10),
         itemBuilder: (context, index) {
@@ -221,19 +238,15 @@ class _MedicationsScreenState extends State<MedicationsScreen> {
 
   Widget _buildEmptyState(BuildContext context) {
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 32),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 60,
-              height: 60,
-              decoration: BoxDecoration(
-                color: AppColors.iconBubble,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: const Icon(Icons.medication_outlined,
+            const CircleAvatar(
+              radius: 30,
+              backgroundColor: AppColors.accentSoft,
+              child: Icon(Icons.medication_outlined,
                   size: 30, color: AppColors.accent),
             ),
             const SizedBox(height: 18),

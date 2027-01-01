@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -15,6 +15,7 @@ from app.models.record import ExtractedRecord
 from app.schemas.record import ConfirmRecordRequest, ExtractedRecordResponse
 from app.services.auth import get_active_user
 from app.services.gemini import GeminiUnavailableError, explain_confirmed_record
+from app.services.retrieval import index_confirmed_record_background
 
 router = APIRouter(prefix="/records", tags=["records"])
 _bearer_scheme = HTTPBearer(auto_error=False)
@@ -96,6 +97,7 @@ def confirm_record(
     payload: ConfirmRecordRequest,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
     db: DatabaseSession,
+    background_tasks: BackgroundTasks,
 ) -> ExtractedRecordResponse:
     user = _require_user(credentials, db)
     record = db.scalar(
@@ -144,6 +146,7 @@ def confirm_record(
 
     db.commit()
     db.refresh(record)
+    background_tasks.add_task(index_confirmed_record_background, record.id)
     return _response(record)
 
 

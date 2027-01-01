@@ -7,6 +7,7 @@ import '../../services/local_db.dart';
 import '../../theme/app_theme.dart';
 import '../prescription/confirmed_record_screen.dart';
 import 'edit_reminders_screen.dart';
+import '../../widgets/app_bar_logo.dart';
 
 /// One medication: how to take it, its reminder times, and where it came from.
 class MedicationDetailScreen extends StatefulWidget {
@@ -91,7 +92,7 @@ class _MedicationDetailScreenState extends State<MedicationDetailScreen> {
     final source = widget.sourceRecord;
 
     return Scaffold(
-      appBar: AppBar(),
+      appBar: AppBar(actions: const [AppBarLogo()]),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),

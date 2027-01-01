@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session
 from app.db.session import get_db
 from app.models.medication import Medication
 from app.models.profile import HealthProfile
-from app.models.record import ExtractedRecord
 from app.schemas.assistant import (
     AssistantAskRequest,
     AssistantAskResponse,
@@ -24,6 +23,7 @@ from app.services.gemini import (
     generate_health_tips,
     synthesize_speech_wav,
 )
+from app.services.retrieval import retrieve_relevant_chunks
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
 _bearer_scheme = HTTPBearer(auto_error=False)
@@ -80,24 +80,7 @@ def ask_assistant(
         else None
     )
 
-    records = db.scalars(
-        select(ExtractedRecord).where(
-            ExtractedRecord.user_id == user.id,
-            ExtractedRecord.status == "confirmed",
-            ExtractedRecord.deleted_at.is_(None),
-        )
-    ).all()
-    confirmed_records = [
-        {
-            "hospital_name": rec.hospital_name,
-            "confirmed_at": rec.confirmed_at.isoformat()
-            if rec.confirmed_at is not None
-            else None,
-            "data": rec.confirmed_json,
-        }
-        for rec in records
-        if rec.confirmed_json is not None
-    ]
+    confirmed_records = retrieve_relevant_chunks(db, user.id, payload.question)
 
     meds = db.scalars(
         select(Medication).where(

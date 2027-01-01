@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import '../../services/health_api_service.dart';
 import '../../theme/app_theme.dart';
 import 'reading_prescription_screen.dart';
+import '../../widgets/app_bar_logo.dart';
 
 /// Shows the real photo the person took or picked, before it is read.
 class PrescriptionPreviewScreen extends StatefulWidget {
@@ -38,7 +39,7 @@ class _PrescriptionPreviewScreenState extends State<PrescriptionPreviewScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Preview')),
+      appBar: AppBar(title: const Text('Preview'), actions: const [AppBarLogo()]),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),

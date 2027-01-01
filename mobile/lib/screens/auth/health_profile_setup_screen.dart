@@ -262,7 +262,11 @@ class _HealthProfileSetupScreenState extends State<HealthProfileSetupScreen> {
     final editing = widget.isEditing;
 
     return Scaffold(
-      appBar: editing ? AppBar(title: const Text('Edit health profile'), actions: const [AppBarLogo()]) : null,
+      appBar: editing
+          ? AppBar(
+              title: const Text('Edit health profile'),
+              actions: const [AppBarLogo()])
+          : null,
       body: SafeArea(
         child: SingleChildScrollView(
           padding: EdgeInsets.fromLTRB(24, editing ? 8 : 28, 24, 28),

@@ -83,7 +83,9 @@ class _NotAPrescriptionScreenState extends State<NotAPrescriptionScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Not a prescription?'), actions: const [AppBarLogo()]),
+      appBar: AppBar(
+          title: const Text('Not a prescription?'),
+          actions: const [AppBarLogo()]),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),

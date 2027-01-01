@@ -121,7 +121,7 @@ def run_ocr(document_id: UUID, file_path: str) -> OcrResult:
     started = time.perf_counter()
     try:
         text = extract_text(file_path)
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.exception("OCR failed for file %s", file_path)
         text = ""
     logger.warning("OCR took %.1f seconds", time.perf_counter() - started)

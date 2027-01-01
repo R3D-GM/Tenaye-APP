@@ -16,7 +16,7 @@ from app.models.document import Document, ExtractionJob
 from app.models.record import ExtractedRecord
 from app.schemas.document import DocumentResponse
 from app.services.auth import get_active_user
-from app.services.gemini import GeminiUnavailableError, extract_prescription_or_lab
+from app.services.gemini import extract_prescription_or_lab
 from app.services.ocr import run_ocr
 
 router = APIRouter(prefix="/documents", tags=["documents"])
@@ -207,7 +207,7 @@ def process_document(
         job.finished_at = datetime.now(UTC)
         document.status = "processed"
         db.commit()
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001
         job.status = "failed"
         job.error_code = "ocr_processing_failed"
         job.error_message = str(error)

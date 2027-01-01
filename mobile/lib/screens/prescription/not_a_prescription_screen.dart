@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../services/health_api_service.dart';
 import '../../services/local_db.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_bar_logo.dart';
 
 /// Opened from the review screen when the document is not a prescription.
 class NotAPrescriptionScreen extends StatefulWidget {
@@ -82,7 +83,7 @@ class _NotAPrescriptionScreenState extends State<NotAPrescriptionScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Not a prescription?')),
+      appBar: AppBar(title: const Text('Not a prescription?'), actions: const [AppBarLogo()]),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),

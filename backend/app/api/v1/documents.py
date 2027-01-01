@@ -16,7 +16,7 @@ from app.models.document import Document, ExtractionJob
 from app.models.record import ExtractedRecord
 from app.schemas.document import DocumentResponse
 from app.services.auth import get_active_user
-from app.services.gemini import GeminiUnavailableError, extract_prescription_or_lab
+from app.services.gemini import extract_prescription_or_lab
 from app.services.ocr import run_ocr
 
 router = APIRouter(prefix="/documents", tags=["documents"])
@@ -101,7 +101,7 @@ def upload_document(
             user_id=user.id,
             attempt=1,
             status="queued",
-            ocr_provider="paddleocr",
+            ocr_provider="paddleocr+gemini-vision",
         )
     )
     db.commit()
@@ -160,16 +160,21 @@ def process_document(
         result = run_ocr(document.id, document.storage_key)
         job.raw_ocr_text = result.text
 
-        if result.document_type == "unsupported" or not result.text:
-            job.status = "succeeded"
-            job.finished_at = datetime.now(UTC)
-            document.document_type = "unsupported"
-            document.status = "failed"
-            db.commit()
-            db.refresh(document)
-            return _document_response(document)
+        # Old keyword check, turned off so Gemini can read every file:
+        # if result.document_type == "unsupported" or not result.text:
+        #     job.status = "succeeded"
+        #     job.finished_at = datetime.now(UTC)
+        #     document.document_type = "unsupported"
+        #     document.status = "failed"
+        #     db.commit()
+        #     db.refresh(document)
+        #     return _document_response(document)
 
-        extraction = extract_prescription_or_lab(result.text)
+        extraction = extract_prescription_or_lab(
+            raw_ocr_text=result.text,
+            file_bytes=Path(document.storage_key).read_bytes(),
+            mime_type=document.mime_type,
+        )
         document.document_type = extraction.document_type
 
         if extraction.document_type == "unsupported":
@@ -202,7 +207,7 @@ def process_document(
         job.finished_at = datetime.now(UTC)
         document.status = "processed"
         db.commit()
-    except (OSError, RuntimeError, ValueError, GeminiUnavailableError) as error:
+    except Exception as error:  # noqa: BLE001
         job.status = "failed"
         job.error_code = "ocr_processing_failed"
         job.error_message = str(error)

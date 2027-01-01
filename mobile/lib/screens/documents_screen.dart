@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../models/prescription_record.dart';
+import '../services/document_delete_service.dart';
 import '../services/health_api_service.dart';
 import '../services/local_db.dart';
 import '../services/sync_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/document_card.dart';
+import '../widgets/green_header.dart';
 import 'prescription/add_prescription_sheet.dart';
 import 'prescription/confirmed_record_screen.dart';
 import 'prescription/review_confirm_screen.dart';
@@ -133,6 +135,48 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     );
   }
 
+  Future<void> _confirmDelete(PrescriptionRecord record) async {
+    final documentId = record.documentId;
+    if (documentId == null) return;
+
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delete this document?'),
+        content: const Text(
+          'The file, its results, its medicines and their reminders '
+          'will be removed. You cannot undo this.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Delete', style: TextStyle(color: Colors.red)),
+          ),
+        ],
+      ),
+    );
+    if (yes != true || !mounted) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await deleteDocumentEverywhere(documentId, _api);
+      if (!mounted) return;
+      await _load();
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Document deleted.')),
+      );
+    } catch (error) {
+      debugPrint('Delete failed: $error');
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not delete. Please try again.')),
+      );
+    }
+  }
+
   Future<void> _retryProcessing(String documentId) async {
     try {
       final doc = await _api.processDocument(documentId);
@@ -241,143 +285,139 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     final hasDocuments = _documents.isNotEmpty;
 
     return Scaffold(
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Header
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          GreenHeader(
+            title: 'Documents',
+            subtitle: hasDocuments
+                ? '${_documents.length} saved in your wallet'
+                : 'Keep your medical papers safe',
+            child: Row(
+              children: [
+                Expanded(
+                  child: hasDocuments
+                      ? TextFormField(
+                          initialValue: _query,
+                          onChanged: (value) => setState(
+                              () => _query = value.trim().toLowerCase()),
+                          style: const TextStyle(
+                              fontSize: 15, color: AppColors.textPrimary),
+                          decoration: InputDecoration(
+                            hintText: 'Search documents',
+                            hintStyle:
+                                const TextStyle(color: AppColors.textMuted),
+                            prefixIcon: const Icon(Icons.search,
+                                color: AppColors.accent),
+                            isDense: true,
+                            filled: true,
+                            fillColor: Colors.white,
+                            contentPadding:
+                                const EdgeInsets.symmetric(vertical: 10),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide.none,
+                            ),
+                          ),
+                        )
+                      : const SizedBox.shrink(),
+                ),
+                IconButton(
+                  tooltip: 'Refresh',
+                  onPressed: _load,
+                  icon: const Icon(Icons.refresh, color: Colors.white),
+                ),
+                IconButton(
+                  tooltip: 'Upload prescription',
+                  onPressed: _upload,
+                  icon: const Icon(Icons.add_circle,
+                      size: 34, color: Colors.white),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          if (_pendingUploadsCount > 0)
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 12, 12),
-              child: Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Documents',
-                      style: TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.textPrimary,
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: AppColors.warningBackground,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.warningBorder),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.cloud_upload_outlined,
+                        color: AppColors.warningIcon),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        '$_pendingUploadsCount queued offline upload(s)',
+                        style: const TextStyle(color: AppColors.warningText),
                       ),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: 'Refresh',
-                    onPressed: _load,
-                    icon: const Icon(Icons.refresh,
-                        color: AppColors.textSecondary),
-                  ),
-                  if (hasDocuments)
-                    IconButton(
-                      tooltip: 'Upload prescription',
-                      onPressed: _upload,
-                      icon: const Icon(Icons.add_circle,
-                          size: 30, color: AppColors.accent),
+                    TextButton(
+                      onPressed: _syncPending,
+                      child: const Text('Sync now'),
                     ),
-                ],
+                  ],
+                ),
               ),
             ),
+          Expanded(
+            child: _loading
+                ? const Center(
+                    child: CircularProgressIndicator(color: AppColors.accent),
+                  )
+                : _error != null
+                    ? _buildErrorState()
+                    : !hasDocuments
+                        ? _buildEmptyState()
+                        : _buildList(),
+          ),
+        ],
+      ),
+    );
+  }
 
-            if (_pendingUploadsCount > 0)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: AppColors.warningBackground,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.warningBorder),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.cloud_upload_outlined,
-                          color: AppColors.warningIcon),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          '$_pendingUploadsCount queued offline upload(s)',
-                          style: const TextStyle(color: AppColors.warningText),
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: _syncPending,
-                        child: const Text('Sync now'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+  Widget _buildList() {
+    if (_filtered.isEmpty) {
+      return const Center(
+        child: Text(
+          'No documents match your search.',
+          style: TextStyle(fontSize: 14, color: AppColors.textSecondary),
+        ),
+      );
+    }
 
-            if (_loading)
-              const Expanded(
-                child: Center(
-                  child: CircularProgressIndicator(color: AppColors.accent),
-                ),
-              )
-            else if (_error != null)
-              Expanded(child: _buildErrorState())
-            else if (!hasDocuments)
-              Expanded(child: _buildEmptyState())
-            else ...[
-              // Search
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                child: TextField(
-                  onChanged: (value) =>
-                      setState(() => _query = value.trim().toLowerCase()),
-                  style: const TextStyle(
-                      fontSize: 15, color: AppColors.textPrimary),
-                  decoration: InputDecoration(
-                    hintText: 'Search documents',
-                    hintStyle: const TextStyle(color: AppColors.textMuted),
-                    prefixIcon:
-                        const Icon(Icons.search, color: AppColors.textMuted),
-                    filled: true,
-                    fillColor: Colors.white,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: const BorderSide(color: AppColors.cardBorder),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide:
-                          const BorderSide(color: AppColors.accent, width: 1.5),
-                    ),
-                  ),
-                ),
-              ),
-
-              // List
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView.separated(
+        padding: const EdgeInsets.fromLTRB(16, 0, 6, 20),
+        itemCount: _filtered.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 10),
+        itemBuilder: (context, index) {
+          final record = _filtered[index];
+          return Row(
+            children: [
               Expanded(
-                child: _filtered.isEmpty
-                    ? const Center(
-                        child: Text(
-                          'No documents match your search.',
-                          style: TextStyle(
-                              fontSize: 14, color: AppColors.textSecondary),
-                        ),
-                      )
-                    : RefreshIndicator(
-                        onRefresh: _load,
-                        child: ListView.separated(
-                          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-                          itemCount: _filtered.length,
-                          separatorBuilder: (_, __) =>
-                              const SizedBox(height: 10),
-                          itemBuilder: (context, index) {
-                            final record = _filtered[index];
-                            return DocumentCard(
-                              record: record,
-                              onTap: () => _openRecord(record),
-                            );
-                          },
-                        ),
-                      ),
+                child: DocumentCard(
+                  record: record,
+                  onTap: () => _openRecord(record),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Delete',
+                onPressed: () => _confirmDelete(record),
+                icon: const Icon(Icons.delete_outline,
+                    color: AppColors.textMuted),
               ),
             ],
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -414,20 +454,16 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
 
   Widget _buildEmptyState() {
     return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 32),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 60,
-              height: 60,
-              decoration: BoxDecoration(
-                color: AppColors.iconBubble,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: const Icon(Icons.description_outlined,
-                  size: 30, color: AppColors.textSecondary),
+            const CircleAvatar(
+              radius: 30,
+              backgroundColor: AppColors.accentSoft,
+              child: Icon(Icons.description_outlined,
+                  size: 30, color: AppColors.accent),
             ),
             const SizedBox(height: 18),
             const Text(

@@ -8,6 +8,7 @@ import '../../services/health_api_service.dart';
 import '../../services/pdf_export_service.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/document_card.dart';
+import '../../widgets/app_bar_logo.dart';
 
 /// A confirmed prescription: its details plus a plain-language
 /// "What this means" box that fetches English or Amharic explanations
@@ -106,6 +107,7 @@ class _ConfirmedRecordScreenState extends State<ConfirmedRecordScreen> {
               }
             },
           ),
+          const AppBarLogo(),
         ],
       ),
       body: SafeArea(
@@ -372,7 +374,7 @@ class _SourceDocumentScreenState extends State<_SourceDocumentScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(widget.filename)),
+      appBar: AppBar(title: Text(widget.filename), actions: const [AppBarLogo()]),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),

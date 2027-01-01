@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/app_notification.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_bar_logo.dart';
 
 /// Reminders and updates. UI only: the list comes from the Home screen.
 class NotificationsScreen extends StatefulWidget {
@@ -41,6 +42,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
               ),
             ),
           const SizedBox(width: 8),
+          const AppBarLogo(),
         ],
       ),
       body: SafeArea(

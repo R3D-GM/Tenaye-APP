@@ -5,6 +5,7 @@ import '../../services/health_api_service.dart';
 import '../../services/local_db.dart';
 import '../../services/notification_service.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/app_bar_logo.dart';
 
 /// Edit the reminder times of one medication: switch each on or off,
 /// remove it, or add a new time. "Save" syncs changes with the backend.
@@ -141,7 +142,7 @@ class _EditRemindersScreenState extends State<EditRemindersScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Edit reminders')),
+      appBar: AppBar(title: const Text('Edit reminders'), actions: const [AppBarLogo()]),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),

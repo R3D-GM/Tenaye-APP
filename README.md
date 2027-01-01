@@ -116,8 +116,69 @@ flutter run
 
 Note: the Android emulator reaches your computer at `10.0.2.2` instead of `localhost`. A real phone needs your computer's local network IP on the same Wi-Fi.
 
-## Development status
+Development Roadmap
 
+The project is being developed incrementally, with separate stages for mobile development, backend implementation, and intelligent document processing.
+
+Backend Development
+
+FastAPI application initialization.
+
+Basic health check endpoint.
+
+Complete database models.
+
+Database migrations.
+
+Authentication and authorization.
+
+Health record management APIs.
+
+Document upload and storage.
+
+OCR service integration.
+
+Explanation service integration.
+
+Mobile Development
+
+Initial Flutter application.
+
+Authentication interfaces.
+
+Health profile interface.
+
+Home screen interface.
+
+Complete backend integration.
+
+Health document upload integration.
+
+OCR review and confirmation integration.
+
+Medication management.
+
+Medication reminders.
+
+Offline synchronization.
+
+AI and Document Processing
+
+OCR provider evaluation.
+
+Structured information extraction.
+
+English document explanations.
+
+Amharic document explanations.
+
+Explanation accuracy evaluation.
+
+Safety and reliability testing.
+
+
+<<<<<<< HEAD
+=======
 - [x] FastAPI health endpoint is available at `GET /health`.
 - [x] Database models and migrations.
 - [x] OCR provider selection and integration (PaddleOCR + Gemini extraction).
@@ -126,6 +187,7 @@ Note: the Android emulator reaches your computer at `10.0.2.2` instead of `local
 - [x] English and Amharic explanations, AI assistant chat, voice mode, and AI health tips.
 - [x] Medications, reminders, local notifications, Emergency Health Card, and PDF export.
 - [x] Offline SQLite cache, pending uploads queue, review drafts, and `/api/v1/sync/pull`.
+>>>>>>> origin/main
 
 
 ## Contributing

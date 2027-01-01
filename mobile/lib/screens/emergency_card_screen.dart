@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/pdf_export_service.dart';
 import '../services/profile_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_bar_logo.dart';
 
 /// Offline-ready Emergency Health Card nested inside Profile.
 class EmergencyCardScreen extends StatefulWidget {
@@ -53,7 +54,7 @@ class _EmergencyCardScreenState extends State<EmergencyCardScreen> {
         p.conditions.isEmpty ? 'None listed' : p.conditions.join(', ');
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Emergency Health Card')),
+      appBar: AppBar(title: const Text('Emergency Health Card'), actions: const [AppBarLogo()]),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),

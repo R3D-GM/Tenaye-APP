@@ -111,6 +111,15 @@ class _ReadingPrescriptionScreenState extends State<ReadingPrescriptionScreen> {
         ),
       );
     } on HealthApiException catch (error) {
+      if (error.isTimeout) {
+        if (mounted) {
+          setState(
+            () => _error =
+                'Document processing is taking longer than expected. It may still finish in the background — check Documents in a minute, or try again.',
+          );
+        }
+        return;
+      }
       if (error.statusCode == null) {
         await LocalDb.instance.queuePendingUpload(
           documentId: documentId,

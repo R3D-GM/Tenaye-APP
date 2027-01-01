@@ -973,18 +973,18 @@ class _HomeScreenState extends State<HomeScreen> {
     return Container(
       decoration: const BoxDecoration(
         color: AppColors.accent,
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(20)),
       ),
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 12, 16),
+          padding: const EdgeInsets.fromLTRB(20, 6, 12, 8),
           child: Row(
             children: [
               const Text(
                 'Tenaye',
                 style: TextStyle(
-                  fontSize: 24,
+                  fontSize: 20,
                   fontWeight: FontWeight.w700,
                   color: Colors.white,
                 ),
@@ -1031,7 +1031,7 @@ class _HomeScreenState extends State<HomeScreen> {
               const SizedBox(width: 4),
               const Padding(
                 padding: EdgeInsets.only(right: 8),
-                child: AppLogo(size: 48),
+                child: AppLogo(size: 40),
               ),
             ],
           ),

@@ -9,10 +9,17 @@ import 'api_config.dart';
 import 'auth_service.dart';
 
 class HealthApiException implements Exception {
-  const HealthApiException(this.message, {this.statusCode});
+  const HealthApiException(this.message, {this.statusCode, this.isTimeout = false});
 
   final String message;
   final int? statusCode;
+
+  /// True when this came from the client giving up waiting for a
+  /// response (a slow server), as opposed to a real connectivity
+  /// failure (no network at all). The two look identical as a plain
+  /// "statusCode == null" check, so this flag is how callers tell them
+  /// apart without guessing.
+  final bool isTimeout;
 
   @override
   String toString() => message;
@@ -113,7 +120,10 @@ class HealthApiService {
       _ensureSuccess(response);
       return _decodeObject(response);
     } on TimeoutException {
-      throw const HealthApiException('The upload took too long. Try again.');
+      throw const HealthApiException(
+        'The upload took too long. Try again.',
+        isTimeout: true,
+      );
     } on http.ClientException {
       throw const HealthApiException(
           'Could not reach the server. Check your connection.');
@@ -397,7 +407,10 @@ class HealthApiService {
       _ensureSuccess(response);
       return response;
     } on TimeoutException {
-      throw const HealthApiException('The server took too long to respond.');
+      throw const HealthApiException(
+        'The server took too long to respond.',
+        isTimeout: true,
+      );
     } on http.ClientException {
       throw const HealthApiException(
           'Could not reach the server. Check your connection.');

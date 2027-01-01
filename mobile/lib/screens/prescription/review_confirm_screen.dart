@@ -6,6 +6,7 @@ import '../../services/local_db.dart';
 import '../../theme/app_theme.dart';
 import 'confirmed_record_screen.dart';
 import 'not_a_prescription_screen.dart';
+import '../../widgets/app_bar_logo.dart';
 
 /// "Review and confirm": the person checks every field the app read
 /// from the prescription and can edit any of them.
@@ -224,7 +225,7 @@ class _ReviewConfirmScreenState extends State<ReviewConfirmScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Review and confirm')),
+      appBar: AppBar(title: const Text('Review and confirm'), actions: const [AppBarLogo()]),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),

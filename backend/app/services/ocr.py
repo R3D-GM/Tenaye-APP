@@ -1,10 +1,13 @@
+import logging
 import os
+import time
 from dataclasses import dataclass
 from uuid import UUID
 
 os.environ.setdefault("FLAGS_enable_mkldnn", "false")
 
-from paddleocr import PaddleOCR
+# False = skip PaddleOCR and let Gemini read the file alone (much faster).
+USE_PADDLE_OCR = False
 
 
 @dataclass(frozen=True)
@@ -13,14 +16,34 @@ class OcrResult:
     document_type: str
 
 
-_ocr: PaddleOCR | None = None
+logger = logging.getLogger(__name__)
+
+_ocr = None
 
 
-def _get_ocr() -> PaddleOCR:
+def _get_ocr():
     global _ocr
     if _ocr is None:
-        _ocr = PaddleOCR(lang="en", enable_mkldnn=False)
+        # Imported here because loading PaddleOCR is slow by itself.
+        from paddleocr import PaddleOCR
+
+        _ocr = PaddleOCR(
+            text_detection_model_name="PP-OCRv5_mobile_det",
+            text_recognition_model_name="en_PP-OCRv5_mobile_rec",
+            use_doc_orientation_classify=False,
+            use_doc_unwarping=False,
+            use_textline_orientation=False,
+            text_det_limit_side_len=1280,
+            text_det_limit_type="max",
+            enable_mkldnn=False,
+        )
     return _ocr
+
+
+def warm_up_ocr() -> None:
+    """Load the PaddleOCR model at server startup, if it is switched on."""
+    if USE_PADDLE_OCR:
+        _get_ocr()
 
 
 def extract_text(file_path: str) -> str:
@@ -92,7 +115,16 @@ def classify_document(text: str) -> str:
 
 def run_ocr(document_id: UUID, file_path: str) -> OcrResult:
     del document_id
-    text = extract_text(file_path)
+    if not USE_PADDLE_OCR:
+        return OcrResult(text="", document_type="unsupported")
+
+    started = time.perf_counter()
+    try:
+        text = extract_text(file_path)
+    except Exception:
+        logger.exception("OCR failed for file %s", file_path)
+        text = ""
+    logger.warning("OCR took %.1f seconds", time.perf_counter() - started)
     if not text:
         return OcrResult(text="", document_type="unsupported")
     return OcrResult(text=text, document_type=classify_document(text))

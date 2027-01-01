@@ -9,7 +9,8 @@ import 'api_config.dart';
 import 'auth_service.dart';
 
 class HealthApiException implements Exception {
-  const HealthApiException(this.message, {this.statusCode, this.isTimeout = false});
+  const HealthApiException(this.message,
+      {this.statusCode, this.isTimeout = false});
 
   final String message;
   final int? statusCode;

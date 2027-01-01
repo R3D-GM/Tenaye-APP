@@ -39,7 +39,8 @@ class _PrescriptionPreviewScreenState extends State<PrescriptionPreviewScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Preview'), actions: const [AppBarLogo()]),
+      appBar:
+          AppBar(title: const Text('Preview'), actions: const [AppBarLogo()]),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),

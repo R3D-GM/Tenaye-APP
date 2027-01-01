@@ -68,8 +68,7 @@ class _MyCareScreenState extends State<MyCareScreen> {
           children: [
             GreenHeader(
               title: _t('My Care', 'የጤና ክትትል'),
-              subtitle: _t('Your health, all in one place',
-                  'ጤናዎ ሁሉ በአንድ ቦታ'),
+              subtitle: _t('Your health, all in one place', 'ጤናዎ ሁሉ በአንድ ቦታ'),
               child: Row(
                 children: [
                   _summary(Icons.medication_outlined,
@@ -120,8 +119,7 @@ class _MyCareScreenState extends State<MyCareScreen> {
                   _conditionsTab(),
                   Center(
                     child: Text(
-                      _t('Appointments are coming next.',
-                          'ቀጠሮዎች በቅርቡ ይጨመራሉ።'),
+                      _t('Appointments are coming next.', 'ቀጠሮዎች በቅርቡ ይጨመራሉ።'),
                       style: const TextStyle(color: AppColors.textSecondary),
                     ),
                   ),
@@ -188,8 +186,7 @@ class _MyCareScreenState extends State<MyCareScreen> {
         ? _t('Could not load. Pull down to try again.',
             'መጫን አልተቻለም። እንደገና ለመሞከር ወደ ታች ይሳቡ።')
         : _conditions.isEmpty
-            ? _t('No recorded conditions yet.',
-                'እስካሁን የተመዘገበ የጤና ሁኔታ የለም።')
+            ? _t('No recorded conditions yet.', 'እስካሁን የተመዘገበ የጤና ሁኔታ የለም።')
             : null;
 
     return RefreshIndicator(

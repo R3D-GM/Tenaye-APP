@@ -88,9 +88,8 @@ class _MainLayoutWrapperState extends State<MainLayoutWrapper> {
                 icon: Icon(Icons.description_outlined), label: 'Documents'),
             BottomNavigationBarItem(
                 icon: const Icon(Icons.medication_outlined),
-                label: AppPreferences.language == 'am'
-                    ? 'የጤና ክትትል'
-                    : 'My Care'),
+                label:
+                    AppPreferences.language == 'am' ? 'የጤና ክትትል' : 'My Care'),
             const BottomNavigationBarItem(
                 icon: Icon(Icons.person_outline), label: 'Profile'),
           ],

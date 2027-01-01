@@ -203,12 +203,12 @@ def answer_health_question(
         raise GeminiUnavailableError("GEMINI_API_KEY is not configured")
 
     language_instruction = (
-        "Reply in natural, warm, everyday Amharic."
+        "CRITICAL: You MUST reply ONLY in natural, warm, everyday Amharic, even if the user's message, audio, or conversation history is in English."
         if language == "am"
         else (
-            "Reply in natural, warm, plain English."
+            "CRITICAL: You MUST reply ONLY in natural, warm, plain English, even if the user's message, audio, or conversation history is in Amharic."
             if language == "en"
-            else "Reply in the exact same language as the user's message or voice (natural Amharic or natural English)."
+            else "Detect the language of the user's current message or voice audio (Amharic or English) and reply in that exact same language (natural Amharic or natural English)."
         )
     )
 

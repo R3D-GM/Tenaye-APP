@@ -54,7 +54,9 @@ class _EmergencyCardScreenState extends State<EmergencyCardScreen> {
         p.conditions.isEmpty ? 'None listed' : p.conditions.join(', ');
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Emergency Health Card'), actions: const [AppBarLogo()]),
+      appBar: AppBar(
+          title: const Text('Emergency Health Card'),
+          actions: const [AppBarLogo()]),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),

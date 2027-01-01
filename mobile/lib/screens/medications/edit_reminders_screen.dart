@@ -142,7 +142,8 @@ class _EditRemindersScreenState extends State<EditRemindersScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Edit reminders'), actions: const [AppBarLogo()]),
+      appBar: AppBar(
+          title: const Text('Edit reminders'), actions: const [AppBarLogo()]),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),

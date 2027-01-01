@@ -240,7 +240,7 @@ class _ConfirmedRecordScreenState extends State<ConfirmedRecordScreen> {
               width: double.infinity,
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: const Color(0xFFE8F5F3),
+                color: AppColors.accentSoft,
                 borderRadius: BorderRadius.circular(14),
               ),
               child: _loading
@@ -374,7 +374,8 @@ class _SourceDocumentScreenState extends State<_SourceDocumentScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(widget.filename), actions: const [AppBarLogo()]),
+      appBar:
+          AppBar(title: Text(widget.filename), actions: const [AppBarLogo()]),
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),

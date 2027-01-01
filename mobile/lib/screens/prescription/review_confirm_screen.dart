@@ -225,7 +225,9 @@ class _ReviewConfirmScreenState extends State<ReviewConfirmScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Review and confirm'), actions: const [AppBarLogo()]),
+      appBar: AppBar(
+          title: const Text('Review and confirm'),
+          actions: const [AppBarLogo()]),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),

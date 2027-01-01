@@ -33,6 +33,7 @@ class NotificationService {
       final androidImpl = _plugin.resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin>();
       await androidImpl?.requestNotificationsPermission();
+      await androidImpl?.requestExactAlarmsPermission();
       _initialized = true;
     } catch (_) {
       // Ignore initialization failures in headless test environments.
@@ -102,17 +103,31 @@ class NotificationService {
             parsed.time.hour,
             parsed.time.minute,
           );
-          await _plugin.zonedSchedule(
-            notifId,
-            'Medication reminder',
-            'Time to take $medName',
-            scheduled,
-            details,
-            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-            uiLocalNotificationDateInterpretation:
-                UILocalNotificationDateInterpretation.absoluteTime,
-            matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
-          );
+          try {
+            await _plugin.zonedSchedule(
+              notifId,
+              'Medication reminder',
+              'Time to take $medName',
+              scheduled,
+              details,
+              androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+              uiLocalNotificationDateInterpretation:
+                  UILocalNotificationDateInterpretation.absoluteTime,
+              matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
+            );
+          } catch (_) {
+            await _plugin.zonedSchedule(
+              notifId,
+              'Medication reminder',
+              'Time to take $medName',
+              scheduled,
+              details,
+              androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+              uiLocalNotificationDateInterpretation:
+                  UILocalNotificationDateInterpretation.absoluteTime,
+              matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
+            );
+          }
         }
       }
     } catch (_) {

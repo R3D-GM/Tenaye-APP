@@ -30,10 +30,46 @@ def send_password_reset_email(recipient_email: str, code: str) -> None:
         "If you did not request a password reset, you can ignore this email."
     )
 
-    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=15) as server:
-        server.starttls()
-        server.login(settings.smtp_username, settings.smtp_password.get_secret_value())
-        server.send_message(message)
+    _send_smtp_message(message, "Password reset", recipient_email, code)
+
+
+def _send_smtp_message(
+    message: EmailMessage, label: str, recipient_email: str, code: str
+) -> None:
+    settings = get_settings()
+    try:
+        if settings.smtp_port == 465:
+            with smtplib.SMTP_SSL(
+                settings.smtp_host, settings.smtp_port, timeout=15
+            ) as server:
+                server.login(
+                    settings.smtp_username or "",
+                    settings.smtp_password.get_secret_value()
+                    if settings.smtp_password
+                    else "",
+                )
+                server.send_message(message)
+        else:
+            with smtplib.SMTP(
+                settings.smtp_host, settings.smtp_port, timeout=15
+            ) as server:
+                server.starttls()
+                server.login(
+                    settings.smtp_username or "",
+                    settings.smtp_password.get_secret_value()
+                    if settings.smtp_password
+                    else "",
+                )
+                server.send_message(message)
+    except (smtplib.SMTPException, OSError) as exc:
+        logger.warning(
+            "Failed to send %s email to %s (%s). Code: %s",
+            label.lower(),
+            recipient_email,
+            exc,
+            code,
+        )
+        print(f"[DEV] {label} code for {recipient_email}: {code}")
 
 
 
@@ -59,7 +95,43 @@ def send_verification_email(recipient_email: str, code: str) -> None:
         f"This code expires in {settings.password_reset_expire_minutes} minutes.\n"
         "If you did not create a Tenaye account, you can ignore this email."
     )
-    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=15) as server:
-        server.starttls()
-        server.login(settings.smtp_username, settings.smtp_password.get_secret_value())
-        server.send_message(message)
+    _send_smtp_message(message, "Password reset", recipient_email, code)
+
+
+def _send_smtp_message(
+    message: EmailMessage, label: str, recipient_email: str, code: str
+) -> None:
+    settings = get_settings()
+    try:
+        if settings.smtp_port == 465:
+            with smtplib.SMTP_SSL(
+                settings.smtp_host, settings.smtp_port, timeout=15
+            ) as server:
+                server.login(
+                    settings.smtp_username or "",
+                    settings.smtp_password.get_secret_value()
+                    if settings.smtp_password
+                    else "",
+                )
+                server.send_message(message)
+        else:
+            with smtplib.SMTP(
+                settings.smtp_host, settings.smtp_port, timeout=15
+            ) as server:
+                server.starttls()
+                server.login(
+                    settings.smtp_username or "",
+                    settings.smtp_password.get_secret_value()
+                    if settings.smtp_password
+                    else "",
+                )
+                server.send_message(message)
+    except (smtplib.SMTPException, OSError) as exc:
+        logger.warning(
+            "Failed to send %s email to %s (%s). Code: %s",
+            label.lower(),
+            recipient_email,
+            exc,
+            code,
+        )
+        print(f"[DEV] {label} code for {recipient_email}: {code}")

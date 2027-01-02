@@ -297,3 +297,74 @@ def change_user_password(
 def delete_user_account(db: Session, user: User) -> None:
     db.delete(user)
     db.commit()
+
+
+
+def request_email_verification(db: Session, email: str) -> None:
+    from app.models.auth import EmailVerificationToken
+    from app.services.email import send_verification_email
+
+    normalized_email = str(email).strip().lower()
+    user = db.scalar(select(User).where(User.email == normalized_email))
+    if user is None or not user.is_active or user.is_verified:
+        return
+
+    now = datetime.now(UTC)
+    code = f"{randbelow(1_000_000):06d}"
+    expires_at = now + timedelta(minutes=get_settings().password_reset_expire_minutes)
+
+    existing_tokens = db.scalars(
+        select(EmailVerificationToken).where(
+            EmailVerificationToken.user_id == user.id,
+            EmailVerificationToken.used_at.is_(None),
+        )
+    ).all()
+    for token in existing_tokens:
+        token.used_at = now
+
+    db.add(
+        EmailVerificationToken(
+            user_id=user.id,
+            token_hash=_hash_reset_code(user.id, code),
+            expires_at=expires_at,
+        )
+    )
+    db.commit()
+    send_verification_email(user.email, code)
+
+
+def verify_email_with_code(db: Session, email: str, code: str) -> None:
+    from app.models.auth import EmailVerificationToken
+
+    normalized_email = str(email).strip().lower()
+    user = db.scalar(select(User).where(User.email == normalized_email))
+    if user is None or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired verification code",
+        )
+
+    if user.is_verified:
+        return
+
+    now = datetime.now(UTC)
+    expected_hash = _hash_reset_code(user.id, code.strip())
+    token = db.scalar(
+        select(EmailVerificationToken)
+        .where(
+            EmailVerificationToken.user_id == user.id,
+            EmailVerificationToken.token_hash == expected_hash,
+            EmailVerificationToken.used_at.is_(None),
+            EmailVerificationToken.expires_at > now,
+        )
+        .order_by(EmailVerificationToken.created_at.desc())
+    )
+    if token is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired verification code",
+        )
+
+    token.used_at = now
+    user.is_verified = True
+    db.commit()

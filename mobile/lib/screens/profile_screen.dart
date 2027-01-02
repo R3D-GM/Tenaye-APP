@@ -1,4 +1,9 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/app_preferences.dart';
 import '../services/auth_service.dart';
@@ -28,12 +33,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
   String? _error;
   bool _loading = true;
   bool _notificationsEnabled = true;
+  String? _avatarPath;
 
   @override
   void initState() {
     super.initState();
     _load();
     _loadNotificationPref();
+    _loadAvatar();
+  }
+
+  Future<void> _loadAvatar() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedAvatar = prefs.getString('tenaye.profile_avatar_path');
+      if (mounted && savedAvatar != null && savedAvatar.isNotEmpty) {
+        setState(() => _avatarPath = savedAvatar);
+      }
+    } catch (_) {}
   }
 
   Future<void> _pickLanguage() async {
@@ -349,7 +366,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  Future<void> _pickAvatar() async {
+    if (kIsWeb) return;
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 512,
+        imageQuality: 85,
+      );
+      if (picked == null) return;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('tenaye.profile_avatar_path', picked.path);
+      if (mounted) setState(() => _avatarPath = picked.path);
+    } catch (_) {}
+  }
+
   Widget _buildAvatarHeader(String displayName, String displayEmail) {
+    final hasAvatar =
+        !kIsWeb && _avatarPath != null && File(_avatarPath!).existsSync();
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
@@ -358,10 +392,35 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
       child: Row(
         children: [
-          const CircleAvatar(
-            radius: 18,
-            backgroundColor: AppColors.accentSoft,
-            child: Icon(Icons.person, color: AppColors.accent, size: 20),
+          GestureDetector(
+            onTap: _pickAvatar,
+            child: Stack(
+              children: [
+                CircleAvatar(
+                  radius: 22,
+                  backgroundColor: AppColors.accentSoft,
+                  backgroundImage:
+                      hasAvatar ? FileImage(File(_avatarPath!)) : null,
+                  child: hasAvatar
+                      ? null
+                      : const Icon(Icons.person,
+                          color: AppColors.accent, size: 22),
+                ),
+                Positioned(
+                  right: 0,
+                  bottom: 0,
+                  child: Container(
+                    padding: const EdgeInsets.all(2),
+                    decoration: const BoxDecoration(
+                      color: AppColors.accent,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(Icons.camera_alt,
+                        size: 10, color: Colors.white),
+                  ),
+                ),
+              ],
+            ),
           ),
           const SizedBox(width: 14),
           Expanded(

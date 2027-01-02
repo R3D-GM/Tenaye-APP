@@ -429,12 +429,12 @@ class _HomeScreenState extends State<HomeScreen> {
           .onAmplitudeChanged(const Duration(milliseconds: 250))
           .listen((amp) {
         if (!_isRecording) return;
-        if (amp.current > -35.0) {
+        if (amp.current > -42.0) {
           _hasSpoken = true;
           _silentTicks = 0;
-        } else if (_hasSpoken && amp.current < -42.0) {
+        } else if (_hasSpoken && amp.current < -46.0) {
           _silentTicks += 1;
-          if (_silentTicks >= 6) {
+          if (_silentTicks >= 4) {
             _stopAndSendRecording();
           }
         }

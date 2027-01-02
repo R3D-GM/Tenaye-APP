@@ -34,6 +34,14 @@ class NotificationService {
           AndroidFlutterLocalNotificationsPlugin>();
       await androidImpl?.requestNotificationsPermission();
       await androidImpl?.requestExactAlarmsPermission();
+      await androidImpl?.createNotificationChannel(
+        const AndroidNotificationChannel(
+          'tenaye_medication_reminders',
+          'Medication Reminders',
+          description: 'Daily reminders to take your medications',
+          importance: Importance.high,
+        ),
+      );
       _initialized = true;
     } catch (_) {
       // Ignore initialization failures in headless test environments.

@@ -11,9 +11,11 @@ from app.schemas.auth import (
     LoginRequest,
     RefreshRequest,
     RegisterRequest,
+    ResendVerificationRequest,
     ResetPasswordRequest,
     TokenResponse,
     UserResponse,
+    VerifyEmailRequest,
 )
 from app.services.auth import (
     change_user_password,
@@ -23,8 +25,10 @@ from app.services.auth import (
     logout_user,
     refresh_tokens,
     register_user,
+    request_email_verification,
     request_password_reset,
     reset_password_with_code,
+    verify_email_with_code,
 )
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -42,12 +46,13 @@ def _token_response(tokens) -> TokenResponse:
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, db: DatabaseSession) -> TokenResponse:
-    _, tokens = register_user(
+    user, tokens = register_user(
         db,
         full_name=payload.full_name,
         email=str(payload.email),
         password=payload.password.get_secret_value(),
     )
+    request_email_verification(db, user.email)
     return _token_response(tokens)
 
 
@@ -86,6 +91,20 @@ def current_user(
         )
     user = get_active_user(db, credentials.credentials)
     return UserResponse(id=str(user.id), email=user.email, full_name=user.full_name)
+
+
+@router.post("/verify-email")
+def verify_email(payload: VerifyEmailRequest, db: DatabaseSession) -> dict[str, str]:
+    verify_email_with_code(db, email=str(payload.email), code=payload.code)
+    return {"message": "Email verified successfully."}
+
+
+@router.post("/resend-verification")
+def resend_verification(
+    payload: ResendVerificationRequest, db: DatabaseSession
+) -> dict[str, str]:
+    request_email_verification(db, str(payload.email))
+    return {"message": "If an unverified account exists, a verification code has been sent."}
 
 
 @router.post("/forgot-password")

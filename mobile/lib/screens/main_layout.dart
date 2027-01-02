@@ -22,30 +22,24 @@ class MainLayoutWrapper extends StatefulWidget {
 
 class _MainLayoutWrapperState extends State<MainLayoutWrapper> {
   int _currentIndex = 0;
+  int _myCareRefreshKey = 0;
   late final AuthService _authService =
       widget.authService ?? AuthService.instance;
   late final HealthApiService _api =
       HealthApiService(authService: _authService);
-  late final List<Widget> _screens;
+
+  void _selectTab(int index) {
+    setState(() {
+      _currentIndex = index;
+      if (index == 2) {
+        _myCareRefreshKey += 1;
+      }
+    });
+  }
 
   @override
   void initState() {
     super.initState();
-    _screens = [
-      HomeScreen(
-        authService: _authService,
-        api: _api,
-        onTabSelected: (index) => setState(() => _currentIndex = index),
-      ),
-      DocumentsScreen(api: _api),
-      MyCareScreen(
-        api: _api,
-        authService: _authService,
-        // The empty Medications page sends the person to the Documents tab
-        onGoToDocuments: () => setState(() => _currentIndex = 1),
-      ),
-      ProfileScreen(authService: _authService),
-    ];
     SyncService.instance.syncNow(_api).catchError((_) {});
   }
 
@@ -57,21 +51,34 @@ class _MainLayoutWrapperState extends State<MainLayoutWrapper> {
       statusBarBrightness: Brightness.dark,
     );
 
+    final screens = [
+      HomeScreen(
+        authService: _authService,
+        api: _api,
+        onTabSelected: _selectTab,
+      ),
+      DocumentsScreen(api: _api),
+      MyCareScreen(
+        api: _api,
+        authService: _authService,
+        refreshKey: _myCareRefreshKey,
+        // The empty Medications page sends the person to the Documents tab
+        onGoToDocuments: () => _selectTab(1),
+      ),
+      ProfileScreen(authService: _authService),
+    ];
+
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: overlayStyle,
       child: Scaffold(
         extendBody: true,
         body: IndexedStack(
           index: _currentIndex,
-          children: _screens,
+          children: screens,
         ),
         bottomNavigationBar: CurvedBottomNavBar(
           currentIndex: _currentIndex,
-          onTap: (index) {
-            setState(() {
-              _currentIndex = index;
-            });
-          },
+          onTap: _selectTab,
           items: [
             const CurvedNavItem(
               icon: Icons.home_outlined,

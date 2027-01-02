@@ -119,7 +119,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     if (_query.isEmpty) return _documents;
     return _documents.where((doc) {
       final text =
-          '${doc.title} ${doc.doctorLine} ${doc.displayName} ${doc.originalFilename ?? ''}'
+          '${doc.title} ${doc.doctorLine} ${doc.displayName} ${doc.labName} ${doc.originalFilename ?? ''}'
               .toLowerCase();
       return text.contains(_query);
     }).toList();
@@ -188,7 +188,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
           content: Text(
             doc['status'] == 'processed'
                 ? 'Document processed. Tap it to review and confirm.'
-                : 'Could not read this document as a prescription.',
+                : 'Could not read this document as a prescription or lab report.',
           ),
         ),
       );
@@ -328,7 +328,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
                   icon: const Icon(Icons.refresh, color: Colors.white),
                 ),
                 IconButton(
-                  tooltip: 'Upload prescription',
+                  tooltip: 'Upload document',
                   onPressed: _upload,
                   icon: const Icon(Icons.add_circle,
                       size: 34, color: Colors.white),
@@ -477,7 +477,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
             ),
             const SizedBox(height: 6),
             const Text(
-              'Upload your first prescription to get started.',
+              'Upload a prescription or lab result to get started.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 13.5,
@@ -499,7 +499,7 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
                       borderRadius: BorderRadius.circular(12)),
                 ),
                 child: const Text(
-                  '+ Upload prescription',
+                  '+ Upload document',
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
                 ),
               ),

@@ -35,7 +35,7 @@ class ReadingPrescriptionScreen extends StatefulWidget {
 class _ReadingPrescriptionScreenState extends State<ReadingPrescriptionScreen> {
   late final HealthApiService _api = widget.api ?? HealthApiService();
   String? _error;
-  String _stageTitle = 'Uploading your prescription…';
+  String _stageTitle = 'Uploading your document…';
   String _stageSubtitle = 'Sending photo securely (Step 1 of 3)';
   double _progress = 0.25;
 
@@ -58,10 +58,10 @@ class _ReadingPrescriptionScreenState extends State<ReadingPrescriptionScreen> {
     final documentId = _newUuid();
     final bytes = await widget.image.readAsBytes();
     final filename =
-        widget.image.name.isEmpty ? 'prescription.jpg' : widget.image.name;
+        widget.image.name.isEmpty ? 'document.jpg' : widget.image.name;
     try {
       setState(() {
-        _stageTitle = 'Uploading your prescription…';
+        _stageTitle = 'Uploading your document…';
         _stageSubtitle = 'Sending photo securely (Step 1 of 3)';
         _progress = 0.25;
       });
@@ -73,14 +73,15 @@ class _ReadingPrescriptionScreenState extends State<ReadingPrescriptionScreen> {
       );
       if (!mounted) return;
       setState(() {
-        _stageTitle = 'Reading prescription text…';
-        _stageSubtitle = 'Extracting medications with AI (Step 2 of 3)';
+        _stageTitle = 'Reading document text…';
+        _stageSubtitle = 'Extracting details with AI (Step 2 of 3)';
         _progress = 0.65;
       });
       final document = await _api.processDocument(documentId);
       if (!mounted) return;
+      final docType = document['document_type']?.toString();
       if (document['status'] != 'processed' ||
-          document['document_type'] != 'prescription') {
+          (docType != 'prescription' && docType != 'lab_report')) {
         await Navigator.pushReplacement(
           context,
           MaterialPageRoute(
@@ -131,7 +132,7 @@ class _ReadingPrescriptionScreenState extends State<ReadingPrescriptionScreen> {
         if (mounted) {
           setState(
             () => _error =
-                'You appear to be offline. This prescription was queued and will upload when you sync.',
+                'You appear to be offline. This document was queued and will upload when you sync.',
           );
         }
         return;

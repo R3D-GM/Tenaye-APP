@@ -42,11 +42,19 @@ Future<void> showAddPrescriptionSheet(
               ),
               const SizedBox(height: 18),
               const Text(
-                'Add a prescription',
+                'Add a document',
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
                   color: AppColors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Prescription or lab result',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  color: AppColors.textSecondary,
                 ),
               ),
               const SizedBox(height: 14),

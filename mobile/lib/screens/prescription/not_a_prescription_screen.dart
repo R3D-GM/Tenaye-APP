@@ -5,17 +5,19 @@ import '../../services/local_db.dart';
 import '../../theme/app_theme.dart';
 import '../../widgets/app_bar_logo.dart';
 
-/// Opened from the review screen when the document is not a prescription.
+/// Opened from the review screen when the document is not valid.
 class NotAPrescriptionScreen extends StatefulWidget {
   final String? recordId;
   final HealthApiService? api;
   final VoidCallback? onComplete;
+  final bool isLabReport;
 
   const NotAPrescriptionScreen({
     super.key,
     this.recordId,
     this.api,
     this.onComplete,
+    this.isLabReport = false,
   });
 
   @override
@@ -64,9 +66,12 @@ class _NotAPrescriptionScreenState extends State<NotAPrescriptionScreen> {
       navigator.pop(); // this screen
       navigator.pop(); // the review screen
       messenger.showSnackBar(
-        const SnackBar(
-          content:
-              Text('Record rejected. Please upload the correct prescription.'),
+        SnackBar(
+          content: Text(
+            widget.isLabReport
+                ? 'Record rejected. Please upload the correct lab report.'
+                : 'Record rejected. Please upload the correct prescription.',
+          ),
         ),
       );
     } on HealthApiException catch (error) {
@@ -84,7 +89,9 @@ class _NotAPrescriptionScreenState extends State<NotAPrescriptionScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-          title: const Text('Not a prescription?'),
+          title: Text(
+            widget.isLabReport ? 'Not a lab report?' : 'Not a prescription?',
+          ),
           actions: const [AppBarLogo()]),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -92,9 +99,11 @@ class _NotAPrescriptionScreenState extends State<NotAPrescriptionScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'If this document isn\'t a prescription, let us know so we can ask you to upload the correct one. It won\'t be added to your medical history.',
-                style: TextStyle(
+              Text(
+                widget.isLabReport
+                    ? 'If this document isn\'t a lab report, let us know so we can ask you to upload the correct one. It won\'t be added to your medical history.'
+                    : 'If this document isn\'t a prescription, let us know so we can ask you to upload the correct one. It won\'t be added to your medical history.',
+                style: const TextStyle(
                   fontSize: 14,
                   height: 1.45,
                   color: AppColors.textSecondary,

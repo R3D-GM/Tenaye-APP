@@ -21,6 +21,10 @@ class NotificationService {
   static final NotificationService instance = NotificationService._();
 
   static const _enabledPrefsKey = 'tenaye.notifications_enabled';
+  static const _askedExactAlarmsPrefsKey = 'tenaye.asked_exact_alarms';
+  static const _channelId = 'tenaye_medication_reminders';
+  static const _channelName = 'Medication Reminders';
+  static const _channelDescription = 'Daily reminders to take your medications';
 
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
@@ -54,15 +58,14 @@ class NotificationService {
       final androidImpl = _plugin.resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin>();
 
-      await androidImpl?.requestNotificationsPermission();
-      await androidImpl?.requestExactAlarmsPermission();
-
       await androidImpl?.createNotificationChannel(
         const AndroidNotificationChannel(
-          'tenaye_medication_reminders',
-          'Medication Reminders',
-          description: 'Daily reminders to take your medications',
+          _channelId,
+          _channelName,
+          description: _channelDescription,
           importance: Importance.high,
+          playSound: true,
+          enableVibration: true,
         ),
       );
 
@@ -70,6 +73,93 @@ class NotificationService {
     } catch (error) {
       debugPrint('Notification initialization failed: $error');
     }
+  }
+
+  /// Requests notification permission (and exact alarms on Android once)
+  /// from a user action such as pressing Save.
+  Future<bool> requestPermissions() async {
+    if (kIsWeb) {
+      return requestBrowserPermission();
+    }
+
+    if (!_initialized) {
+      await init();
+    }
+
+    if (!_initialized) return false;
+
+    final androidImpl = _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    if (androidImpl == null) return true;
+
+    try {
+      var enabled = await androidImpl.areNotificationsEnabled() ?? true;
+      if (!enabled) {
+        enabled = await androidImpl.requestNotificationsPermission() ?? false;
+      }
+
+      if (enabled) {
+        final canExact =
+            await androidImpl.canScheduleExactNotifications() ?? true;
+        if (!canExact) {
+          final prefs = await SharedPreferences.getInstance();
+          final alreadyAsked =
+              prefs.getBool(_askedExactAlarmsPrefsKey) ?? false;
+          if (!alreadyAsked) {
+            await prefs.setBool(_askedExactAlarmsPrefsKey, true);
+            await androidImpl.requestExactAlarmsPermission();
+          }
+        }
+      }
+
+      return enabled;
+    } catch (error) {
+      debugPrint('Could not request notification permissions: $error');
+      return false;
+    }
+  }
+
+  Future<bool> canScheduleExactAlarms() async {
+    if (kIsWeb) return true;
+    if (!_initialized) {
+      await init();
+    }
+    final androidImpl = _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    if (androidImpl == null) return true;
+    return await androidImpl.canScheduleExactNotifications() ?? true;
+  }
+
+  /// Displays an immediate test notification so the user can confirm
+  /// Android notifications and channel settings are working.
+  Future<bool> showTestNotification() async {
+    if (kIsWeb) return false;
+    if (!_initialized) {
+      await init();
+    }
+    if (!_initialized) return false;
+    final granted = await requestPermissions();
+    if (!granted) return false;
+
+    const details = NotificationDetails(
+      android: AndroidNotificationDetails(
+        _channelId,
+        _channelName,
+        channelDescription: _channelDescription,
+        importance: Importance.high,
+        priority: Priority.high,
+        playSound: true,
+        enableVibration: true,
+      ),
+      iOS: DarwinNotificationDetails(),
+    );
+    await _plugin.show(
+      999001,
+      'Tenaye test reminder',
+      'Notifications are working on this phone.',
+      details,
+    );
+    return true;
   }
 
   /// Requests browser permission.
@@ -113,6 +203,9 @@ class NotificationService {
     required List<Map<String, dynamic>> reminders,
   }) async {
     if (!_initialized) {
+      await init();
+    }
+    if (!_initialized) {
       debugPrint('Notifications are not initialized.');
       return;
     }
@@ -144,13 +237,30 @@ class NotificationService {
                 medication['name']?.toString() ?? 'Medication',
       };
 
+      final androidImpl = _plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+      final notificationsAllowed =
+          await androidImpl?.areNotificationsEnabled() ?? true;
+      final canScheduleExact =
+          await androidImpl?.canScheduleExactNotifications() ?? true;
+      final preferredMode = canScheduleExact
+          ? AndroidScheduleMode.exactAllowWhileIdle
+          : AndroidScheduleMode.inexactAllowWhileIdle;
+      debugPrint(
+        'Syncing ${reminders.length} reminder(s): '
+        'notificationsAllowed=$notificationsAllowed, '
+        'canScheduleExact=$canScheduleExact, mode=$preferredMode',
+      );
+
       const details = NotificationDetails(
         android: AndroidNotificationDetails(
-          'tenaye_medication_reminders',
-          'Medication Reminders',
-          channelDescription: 'Daily reminders to take your medications',
+          _channelId,
+          _channelName,
+          channelDescription: _channelDescription,
           importance: Importance.high,
           priority: Priority.high,
+          playSound: true,
+          enableVibration: true,
         ),
         iOS: DarwinNotificationDetails(),
       );
@@ -170,13 +280,11 @@ class NotificationService {
         final timezoneName =
             reminder['timezone']?.toString() ?? 'Africa/Addis_Ababa';
 
-        final location = _resolveLocation(timezoneName);
-
         for (final day in parsed.repeatDays) {
           final notificationId = Object.hash(id, day) & 0x7fffffff;
 
-          final scheduled = _nextInstanceOfWeekdayTime(
-            location,
+          final scheduled = _nextScheduledDateTime(
+            timezoneName,
             day,
             parsed.time.hour,
             parsed.time.minute,
@@ -189,37 +297,76 @@ class NotificationService {
               'Time to take $medicationName',
               scheduled,
               details,
-              androidScheduleMode:
-                  AndroidScheduleMode.exactAllowWhileIdle,
+              androidScheduleMode: preferredMode,
               uiLocalNotificationDateInterpretation:
                   UILocalNotificationDateInterpretation.absoluteTime,
               matchDateTimeComponents:
                   DateTimeComponents.dayOfWeekAndTime,
+            );
+            debugPrint(
+              'Scheduled reminder "$medicationName" (id=$notificationId) '
+              'for $scheduled [$preferredMode]',
             );
           } catch (error) {
             debugPrint(
-              'Exact notification scheduling failed: $error',
+              'Notification scheduling failed with $preferredMode: $error',
             );
 
-            await _plugin.zonedSchedule(
-              notificationId,
-              'Medication reminder',
-              'Time to take $medicationName',
-              scheduled,
-              details,
-              androidScheduleMode:
-                  AndroidScheduleMode.inexactAllowWhileIdle,
-              uiLocalNotificationDateInterpretation:
-                  UILocalNotificationDateInterpretation.absoluteTime,
-              matchDateTimeComponents:
-                  DateTimeComponents.dayOfWeekAndTime,
-            );
+            if (preferredMode !=
+                AndroidScheduleMode.inexactAllowWhileIdle) {
+              await _plugin.zonedSchedule(
+                notificationId,
+                'Medication reminder',
+                'Time to take $medicationName',
+                scheduled,
+                details,
+                androidScheduleMode:
+                    AndroidScheduleMode.inexactAllowWhileIdle,
+                uiLocalNotificationDateInterpretation:
+                    UILocalNotificationDateInterpretation.absoluteTime,
+                matchDateTimeComponents:
+                    DateTimeComponents.dayOfWeekAndTime,
+              );
+            }
           }
         }
       }
     } catch (error) {
       debugPrint('Could not synchronize reminders: $error');
     }
+  }
+
+  tz.TZDateTime _nextScheduledDateTime(
+    String timezoneName,
+    int weekday,
+    int hour,
+    int minute,
+  ) {
+    final location = _resolveLocation(timezoneName);
+    final deviceNow = DateTime.now();
+    final locationNow = tz.TZDateTime.from(deviceNow.toUtc(), location);
+
+    // If the configured timezone matches the device's current UTC offset
+    // (e.g. Africa/Addis_Ababa on a phone set to EAT), schedule directly
+    // in that timezone. Otherwise, honor the phone's local wall-clock time.
+    if (locationNow.timeZoneOffset == deviceNow.timeZoneOffset) {
+      return _nextInstanceOfWeekdayTime(location, weekday, hour, minute);
+    }
+
+    var localScheduled = DateTime(
+      deviceNow.year,
+      deviceNow.month,
+      deviceNow.day,
+      hour,
+      minute,
+    );
+
+    while (localScheduled.weekday != weekday ||
+        !localScheduled.isAfter(deviceNow)) {
+      localScheduled = localScheduled.add(const Duration(days: 1));
+    }
+
+    return tz.TZDateTime.from(localScheduled.toUtc(), tz.UTC);
   }
 
   tz.Location _resolveLocation(String name) {

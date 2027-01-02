@@ -115,9 +115,13 @@ class PdfExportService {
     String? explanation,
   }) async {
     final doc = pw.Document();
+    final isLab = record.isLabReport;
     final meds = record.confirmedJson?['medications'] is List
         ? record.confirmedJson!['medications'] as List
         : const [];
+    final tests = record.confirmedJson?['test_results'] is List
+        ? record.confirmedJson!['test_results'] as List
+        : record.testResults;
 
     doc.addPage(
       pw.Page(
@@ -126,7 +130,9 @@ class PdfExportService {
           crossAxisAlignment: pw.CrossAxisAlignment.start,
           children: [
             pw.Text(
-              'Tenaye — Confirmed Prescription',
+              isLab
+                  ? 'Tenaye — Confirmed Lab Report'
+                  : 'Tenaye — Confirmed Prescription',
               style: pw.TextStyle(
                 fontSize: 18,
                 fontWeight: pw.FontWeight.bold,
@@ -135,37 +141,102 @@ class PdfExportService {
             ),
             pw.SizedBox(height: 6),
             pw.Text('Confirmed: ${record.dateLabel}'),
+            if (isLab && record.sampleDate.isNotEmpty)
+              pw.Text('Sample date: ${record.sampleDate}'),
             if (record.facility.isNotEmpty)
-              pw.Text('Facility: ${record.facility}'),
+              pw.Text(
+                isLab
+                    ? 'Laboratory: ${record.facility}'
+                    : 'Facility: ${record.facility}',
+              ),
             pw.SizedBox(height: 16),
-            pw.Text(
-              'Medications',
-              style: pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold),
-            ),
-            pw.SizedBox(height: 8),
-            if (meds.isEmpty)
-              _pdfRow(record.displayName,
-                  '${record.frequency} ${record.duration}'.trim())
-            else
-              for (final med in meds.whereType<Map>())
-                pw.Padding(
-                  padding: const pw.EdgeInsets.only(bottom: 8),
-                  child: pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.start,
-                    children: [
-                      pw.Text(
-                        '${med['name'] ?? ''} ${med['dosage'] ?? ''}'.trim(),
-                        style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
-                      ),
-                      pw.Text(
-                        [med['frequency'], med['duration'], med['instructions']]
-                            .whereType<String>()
-                            .where((s) => s.trim().isNotEmpty)
-                            .join(' · '),
-                      ),
-                    ],
+            if (isLab) ...[
+              pw.Text(
+                'Test Results',
+                style:
+                    pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold),
+              ),
+              pw.SizedBox(height: 8),
+              if (tests.isEmpty)
+                pw.Text('No test results recorded.')
+              else
+                for (final test in tests.whereType<Map>())
+                  pw.Padding(
+                    padding: const pw.EdgeInsets.only(bottom: 8),
+                    child: pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        pw.Text(
+                          '${test['test_name'] ?? 'Test'}: '
+                          '${[test['value'], test['unit']].whereType<Object>().map((e) => e.toString().trim()).where((s) => s.isNotEmpty).join(' ')}'
+                              .trim(),
+                          style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+                        ),
+                        if ([
+                          test['reference_range'],
+                          test['status'],
+                          test['uncertainty'],
+                        ]
+                            .whereType<Object>()
+                            .map((e) => e.toString().trim())
+                            .any((s) => s.isNotEmpty))
+                          pw.Text(
+                            [
+                              if (test['reference_range'] != null &&
+                                  test['reference_range']
+                                      .toString()
+                                      .trim()
+                                      .isNotEmpty)
+                                'Ref: ${test['reference_range']}',
+                              if (test['status'] != null &&
+                                  test['status'].toString().trim().isNotEmpty)
+                                'Status: ${test['status']}',
+                              if (test['uncertainty'] != null &&
+                                  test['uncertainty']
+                                      .toString()
+                                      .trim()
+                                      .isNotEmpty)
+                                test['uncertainty'].toString().trim(),
+                            ].join(' · '),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
+            ] else ...[
+              pw.Text(
+                'Medications',
+                style:
+                    pw.TextStyle(fontSize: 14, fontWeight: pw.FontWeight.bold),
+              ),
+              pw.SizedBox(height: 8),
+              if (meds.isEmpty)
+                _pdfRow(record.displayName,
+                    '${record.frequency} ${record.duration}'.trim())
+              else
+                for (final med in meds.whereType<Map>())
+                  pw.Padding(
+                    padding: const pw.EdgeInsets.only(bottom: 8),
+                    child: pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      children: [
+                        pw.Text(
+                          '${med['name'] ?? ''} ${med['dosage'] ?? ''}'.trim(),
+                          style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+                        ),
+                        pw.Text(
+                          [
+                            med['frequency'],
+                            med['duration'],
+                            med['instructions']
+                          ]
+                              .whereType<String>()
+                              .where((s) => s.trim().isNotEmpty)
+                              .join(' · '),
+                        ),
+                      ],
+                    ),
+                  ),
+            ],
             if (explanation != null && explanation.trim().isNotEmpty) ...[
               pw.Divider(),
               pw.SizedBox(height: 8),
@@ -191,8 +262,8 @@ class PdfExportService {
     final bytes = await doc.save();
     await _sharePdfBytes(
       bytes,
-      'tenaye_prescription.pdf',
-      'Tenaye Confirmed Prescription',
+      isLab ? 'tenaye_lab_report.pdf' : 'tenaye_prescription.pdf',
+      isLab ? 'Tenaye Confirmed Lab Report' : 'Tenaye Confirmed Prescription',
     );
   }
 

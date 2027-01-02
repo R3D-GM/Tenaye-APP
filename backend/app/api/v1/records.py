@@ -11,6 +11,7 @@ from app.core.config import get_settings
 from app.db.session import get_db
 from app.models.explanation import Explanation
 from app.models.medication import Medication
+from app.models.profile import HealthProfile
 from app.models.record import ExtractedRecord
 from app.schemas.record import ConfirmRecordRequest, ExtractedRecordResponse
 from app.services.auth import get_active_user
@@ -143,6 +144,35 @@ def confirm_record(
                     instructions=medication.get("instructions"),
                 )
             )
+
+    conditions_raw = payload.confirmed_json.get("conditions", [])
+    if conditions_raw is not None:
+        if not isinstance(conditions_raw, list):
+            db.rollback()
+            raise HTTPException(status_code=422, detail="conditions must be a list")
+        new_conditions = [
+            item.strip()
+            for item in conditions_raw
+            if isinstance(item, str) and item.strip()
+        ]
+        if new_conditions:
+            profile = db.scalar(
+                select(HealthProfile).where(
+                    HealthProfile.user_id == user.id,
+                    HealthProfile.deleted_at.is_(None),
+                )
+            )
+            if profile is None:
+                profile = HealthProfile(user_id=user.id, conditions=[])
+                db.add(profile)
+            existing = list(profile.conditions or [])
+            seen = {c.strip().lower() for c in existing if isinstance(c, str)}
+            for condition in new_conditions:
+                key = condition.lower()
+                if key not in seen:
+                    existing.append(condition)
+                    seen.add(key)
+            profile.conditions = existing
 
     db.commit()
     db.refresh(record)

@@ -168,7 +168,8 @@ class _ReviewConfirmScreenState extends State<ReviewConfirmScreen> {
 
     final confirmedJson = <String, dynamic>{
       ...?widget.initial?.rawJson,
-      'document_type': 'prescription',
+      'document_type': widget.initial?.rawJson?['document_type']?.toString() ??
+          'prescription',
       'hospital_name': _nullable(_facility.text),
       'medications': medsPayload,
     };

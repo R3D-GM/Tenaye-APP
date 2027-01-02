@@ -155,6 +155,22 @@ class AuthService {
     await _clearLocalSession();
   }
 
+  Future<void> verifyEmail({
+    required String email,
+    required String code,
+  }) async {
+    await _post('/api/v1/auth/verify-email', {
+      'email': email.trim(),
+      'code': code.trim(),
+    });
+  }
+
+  Future<void> resendVerification({required String email}) async {
+    await _post('/api/v1/auth/resend-verification', {
+      'email': email.trim(),
+    });
+  }
+
   Future<void> requestPasswordReset({required String email}) async {
     await _post('/api/v1/auth/forgot-password', {
       'email': email.trim(),

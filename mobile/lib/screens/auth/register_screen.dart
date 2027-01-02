@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../services/auth_service.dart';
 import '../../theme/app_theme.dart';
-import 'health_profile_setup_screen.dart';
+import 'verify_email_screen.dart';
 import '../../widgets/app_bar_logo.dart';
 
 class RegisterScreen extends StatefulWidget {
@@ -48,7 +48,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
       // Step 2 of 2: the health profile, then Home
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute<void>(
-          builder: (_) => HealthProfileSetupScreen(authService: _authService),
+          builder: (_) =>
+              VerifyEmailScreen(email: _emailController.text.trim()),
         ),
         (_) => false,
       );

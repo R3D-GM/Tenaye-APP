@@ -53,8 +53,8 @@ class _MainLayoutWrapperState extends State<MainLayoutWrapper> {
   Widget build(BuildContext context) {
     const overlayStyle = SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.dark,
-      statusBarBrightness: Brightness.light,
+      statusBarIconBrightness: Brightness.light,
+      statusBarBrightness: Brightness.dark,
     );
 
     return AnnotatedRegion<SystemUiOverlayStyle>(

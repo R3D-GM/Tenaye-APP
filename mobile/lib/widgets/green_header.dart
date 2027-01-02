@@ -3,8 +3,10 @@ import 'package:flutter/services.dart';
 
 import '../theme/app_theme.dart';
 import 'app_logo.dart';
+import 'liquid_glass.dart';
 
-/// The compact rounded brand-navy header with the Tenaye logo.
+/// Rounded ocean-teal header with subtle Liquid Glass depth orbs and the
+/// theme-matched Tenaye logo.
 class GreenHeader extends StatelessWidget {
   const GreenHeader({
     super.key,
@@ -23,49 +25,78 @@ class GreenHeader extends StatelessWidget {
       value: SystemUiOverlayStyle.light,
       child: Container(
         width: double.infinity,
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           gradient: AppColors.brandGradient,
-          borderRadius: BorderRadius.vertical(bottom: Radius.circular(26)),
+          borderRadius:
+              const BorderRadius.vertical(bottom: Radius.circular(28)),
+          boxShadow: [
+            BoxShadow(
+              color: AppColors.accentDark.withValues(alpha: 0.22),
+              blurRadius: 18,
+              offset: const Offset(0, 6),
+            ),
+          ],
         ),
-        child: SafeArea(
-          bottom: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+        child: ClipRRect(
+          borderRadius:
+              const BorderRadius.vertical(bottom: Radius.circular(28)),
+          child: Stack(
+            children: [
+              const Positioned(
+                top: -36,
+                right: -20,
+                child: LiquidGlassOrb(size: 130, opacity: 0.14),
+              ),
+              const Positioned(
+                bottom: -44,
+                left: -24,
+                child: LiquidGlassOrb(size: 110, opacity: 0.09),
+              ),
+              SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
                         children: [
-                          Text(
-                            title,
-                            style: const TextStyle(
-                              fontSize: 20,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  title,
+                                  style: const TextStyle(
+                                    fontSize: 21,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                    letterSpacing: -0.2,
+                                  ),
+                                ),
+                                Text(
+                                  subtitle,
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    color: Color(0xCCFFFFFF),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          Text(
-                            subtitle,
-                            style: const TextStyle(
-                                fontSize: 12.5, color: Color(0xCCFFFFFF)),
-                          ),
+                          const SizedBox(width: 12),
+                          const AppLogo(size: 42),
                         ],
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    const AppLogo(size: 40),
-                  ],
+                      if (child != null) ...[
+                        const SizedBox(height: 10),
+                        child!,
+                      ],
+                    ],
+                  ),
                 ),
-                if (child != null) ...[
-                  const SizedBox(height: 8),
-                  child!,
-                ],
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),

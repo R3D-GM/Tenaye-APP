@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
@@ -16,8 +17,9 @@ class CurvedNavItem {
   final String label;
 }
 
-/// Floating rounded bottom navigation bar with a smooth concave notch that
-/// animates horizontally to cradle the active tab inside an elevated circle.
+/// Floating frosted Liquid Glass bottom navigation bar with a smooth concave
+/// notch that animates horizontally to cradle the active tab in an elevated
+/// glossy circular button.
 class CurvedBottomNavBar extends StatefulWidget {
   const CurvedBottomNavBar({
     super.key,
@@ -52,7 +54,7 @@ class _CurvedBottomNavBarState extends State<CurvedBottomNavBar>
     _currentPosition = widget.currentIndex.toDouble();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 300),
+      duration: const Duration(milliseconds: 320),
     );
     _positionAnimation = AlwaysStoppedAnimation(_currentPosition);
     _controller.addListener(() {
@@ -91,8 +93,8 @@ class _CurvedBottomNavBarState extends State<CurvedBottomNavBar>
     const barTop = CurvedBottomNavBar.circleOverhang;
     const barHeight = CurvedBottomNavBar.barHeight;
     const circleRadius = 24.0;
-    const circleCenterY = barTop + 4.0; // circle rises ~20px above bar top
-    const ringWidth = 3.5;
+    const circleCenterY = barTop + 4.0;
+    const ringWidth = 3.2;
 
     final totalHeight = CurvedBottomNavBar.totalContentHeight + bottomInset;
 
@@ -116,56 +118,89 @@ class _CurvedBottomNavBarState extends State<CurvedBottomNavBar>
               final isSettled = !_controller.isAnimating ||
                   (position - widget.currentIndex).abs() < 0.35;
 
+              final geometry = _CurvedNavGeometry(
+                centerX: activeCenterX,
+                barLeft: barLeft,
+                barRight: barLeft + barWidth,
+                barTop: barTop,
+                barBottom: barTop + barHeight,
+                barCornerRadius: 24,
+                notchRadius: circleRadius + 5.5,
+                notchDepth: (circleCenterY + circleRadius + 5.5) - barTop,
+              );
+
+              // Subtle tactile pop during transition
+              final progress = _controller.isAnimating ? _controller.value : 1;
+              final bounceScale =
+                  1.0 + math.sin(progress * math.pi) * 0.08;
+
               return Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  // Curved floating white bar with concave cutout
+                  // Soft ambient shadow beneath the curved glass bar
                   Positioned.fill(
                     child: CustomPaint(
-                      painter: _CurvedNavBarPainter(
-                        centerX: activeCenterX,
-                        barLeft: barLeft,
-                        barRight: barLeft + barWidth,
-                        barTop: barTop,
-                        barBottom: barTop + barHeight,
-                        barCornerRadius: 22,
-                        notchRadius: circleRadius + 5.5,
-                        notchDepth: (circleCenterY + circleRadius + 5.5) -
-                            barTop,
+                      painter: _CurvedNavShadowPainter(geometry: geometry),
+                    ),
+                  ),
+                  // Real frosted Liquid Glass backdrop clipped to the notch shape
+                  Positioned.fill(
+                    child: ClipPath(
+                      clipper: _CurvedNavBarClipper(geometry: geometry),
+                      child: BackdropFilter(
+                        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                        child: CustomPaint(
+                          painter: _CurvedNavGlassPainter(geometry: geometry),
+                        ),
                       ),
                     ),
                   ),
-                  // Floating circular active button nested in the notch
+                  // Floating glossy circular active button nested in the notch
                   Positioned(
                     left: activeCenterX - circleRadius,
                     top: circleCenterY - circleRadius,
                     width: circleRadius * 2,
                     height: circleRadius * 2,
                     child: IgnorePointer(
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: AppColors.accent,
-                            width: ringWidth,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppColors.accent.withValues(alpha: 0.22),
-                              blurRadius: 12,
-                              offset: const Offset(0, 4),
+                      child: Transform.scale(
+                        scale: bounceScale,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [
+                                Colors.white.withValues(alpha: 0.96),
+                                AppColors.accentSoft.withValues(alpha: 0.88),
+                              ],
                             ),
-                          ],
-                        ),
-                        child: Center(
-                          child: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 160),
-                            child: Icon(
-                              activeItem.activeIcon ?? activeItem.icon,
-                              key: ValueKey(widget.currentIndex),
-                              size: 24,
+                            border: Border.all(
                               color: AppColors.accent,
+                              width: ringWidth,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: AppColors.accent.withValues(alpha: 0.28),
+                                blurRadius: 14,
+                                offset: const Offset(0, 5),
+                              ),
+                              BoxShadow(
+                                color: Colors.white.withValues(alpha: 0.7),
+                                blurRadius: 4,
+                                offset: const Offset(-1, -1),
+                              ),
+                            ],
+                          ),
+                          child: Center(
+                            child: AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 160),
+                              child: Icon(
+                                activeItem.activeIcon ?? activeItem.icon,
+                                key: ValueKey(widget.currentIndex),
+                                size: 24,
+                                color: AppColors.accent,
+                              ),
                             ),
                           ),
                         ),
@@ -238,8 +273,8 @@ class _CurvedBottomNavBarState extends State<CurvedBottomNavBar>
   }
 }
 
-class _CurvedNavBarPainter extends CustomPainter {
-  const _CurvedNavBarPainter({
+class _CurvedNavGeometry {
+  const _CurvedNavGeometry({
     required this.centerX,
     required this.barLeft,
     required this.barRight,
@@ -259,31 +294,7 @@ class _CurvedNavBarPainter extends CustomPainter {
   final double notchRadius;
   final double notchDepth;
 
-  @override
-  void paint(Canvas canvas, Size size) {
-    final path = _buildPath();
-
-    // Soft floating elevation shadow
-    canvas.drawShadow(
-      path,
-      AppColors.accent.withValues(alpha: 0.24),
-      14,
-      false,
-    );
-
-    final fillPaint = Paint()
-      ..color = Colors.white
-      ..style = PaintingStyle.fill;
-    canvas.drawPath(path, fillPaint);
-
-    final borderPaint = Paint()
-      ..color = AppColors.glassTint.withValues(alpha: 0.35)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0;
-    canvas.drawPath(path, borderPaint);
-  }
-
-  Path _buildPath() {
+  Path buildPath() {
     final r = barCornerRadius;
     final shoulderHalf = notchRadius + 13;
     final leftShoulder = math.max(barLeft + 6, centerX - shoulderHalf);
@@ -293,12 +304,9 @@ class _CurvedNavBarPainter extends CustomPainter {
     final bottomY = barTop + notchDepth;
     final curveSpan = notchRadius * 0.62;
 
-    final path = Path()
-      // Start just after the top-left corner
+    return Path()
       ..moveTo(barLeft + rTopLeft, barTop)
-      // Top edge to start of left notch shoulder
       ..lineTo(leftShoulder, barTop)
-      // Smooth concave dip down to the bottom center of the notch
       ..cubicTo(
         centerX - notchRadius * 0.92,
         barTop,
@@ -307,7 +315,6 @@ class _CurvedNavBarPainter extends CustomPainter {
         centerX,
         bottomY,
       )
-      // Smooth concave rise up to the right notch shoulder
       ..cubicTo(
         centerX + curveSpan,
         bottomY,
@@ -316,31 +323,105 @@ class _CurvedNavBarPainter extends CustomPainter {
         rightShoulder,
         barTop,
       )
-      // Top edge to top-right corner
       ..lineTo(barRight - rTopRight, barTop)
       ..quadraticBezierTo(barRight, barTop, barRight, barTop + rTopRight)
-      // Right edge
       ..lineTo(barRight, barBottom - r)
       ..quadraticBezierTo(barRight, barBottom, barRight - r, barBottom)
-      // Bottom edge
       ..lineTo(barLeft + r, barBottom)
       ..quadraticBezierTo(barLeft, barBottom, barLeft, barBottom - r)
-      // Left edge back to top-left corner
       ..lineTo(barLeft, barTop + rTopLeft)
       ..quadraticBezierTo(barLeft, barTop, barLeft + rTopLeft, barTop)
       ..close();
+  }
 
-    return path;
+  bool sameAs(_CurvedNavGeometry other) =>
+      centerX == other.centerX &&
+      barLeft == other.barLeft &&
+      barRight == other.barRight &&
+      barTop == other.barTop &&
+      barBottom == other.barBottom &&
+      notchRadius == other.notchRadius &&
+      notchDepth == other.notchDepth;
+}
+
+class _CurvedNavBarClipper extends CustomClipper<Path> {
+  const _CurvedNavBarClipper({required this.geometry});
+
+  final _CurvedNavGeometry geometry;
+
+  @override
+  Path getClip(Size size) => geometry.buildPath();
+
+  @override
+  bool shouldReclip(covariant _CurvedNavBarClipper oldClipper) =>
+      !geometry.sameAs(oldClipper.geometry);
+}
+
+class _CurvedNavShadowPainter extends CustomPainter {
+  const _CurvedNavShadowPainter({required this.geometry});
+
+  final _CurvedNavGeometry geometry;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = geometry.buildPath();
+    canvas.drawShadow(
+      path,
+      AppColors.accentDark.withValues(alpha: 0.24),
+      18,
+      false,
+    );
   }
 
   @override
-  bool shouldRepaint(covariant _CurvedNavBarPainter oldDelegate) {
-    return oldDelegate.centerX != centerX ||
-        oldDelegate.barLeft != barLeft ||
-        oldDelegate.barRight != barRight ||
-        oldDelegate.barTop != barTop ||
-        oldDelegate.barBottom != barBottom ||
-        oldDelegate.notchRadius != notchRadius ||
-        oldDelegate.notchDepth != notchDepth;
+  bool shouldRepaint(covariant _CurvedNavShadowPainter oldDelegate) =>
+      !geometry.sameAs(oldDelegate.geometry);
+}
+
+class _CurvedNavGlassPainter extends CustomPainter {
+  const _CurvedNavGlassPainter({required this.geometry});
+
+  final _CurvedNavGeometry geometry;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = geometry.buildPath();
+    final rect = Rect.fromLTRB(
+      geometry.barLeft,
+      geometry.barTop,
+      geometry.barRight,
+      geometry.barBottom,
+    );
+
+    // Translucent frosted liquid-glass fill
+    final fillPaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Colors.white.withValues(alpha: 0.84),
+          Colors.white.withValues(alpha: 0.68),
+          AppColors.accentSoft.withValues(alpha: 0.64),
+        ],
+      ).createShader(rect);
+    canvas.drawPath(path, fillPaint);
+
+    // Specular luminous rim highlight along the curved glass edge
+    final rimPaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          Colors.white.withValues(alpha: 0.96),
+          AppColors.glassTint.withValues(alpha: 0.55),
+        ],
+      ).createShader(rect)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6;
+    canvas.drawPath(path, rimPaint);
   }
+
+  @override
+  bool shouldRepaint(covariant _CurvedNavGlassPainter oldDelegate) =>
+      !geometry.sameAs(oldDelegate.geometry);
 }

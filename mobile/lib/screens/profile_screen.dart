@@ -291,7 +291,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+              padding: EdgeInsets.fromLTRB(
+                  20, 16, 20, 24 + MediaQuery.paddingOf(context).bottom),
               children: [
                 // Health information
                 Row(

@@ -166,23 +166,36 @@ class _SplashScreenState extends State<SplashScreen> {
   }
 }
 
-/// The logo in a lighter rounded square, like in the design.
+/// The Tenaye logo centered cleanly on its matching navy background.
 class _SplashLogo extends StatelessWidget {
   const _SplashLogo();
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(30),
-      child: Image.asset(
-        'assets/images/tenaye_logo.png',
-        width: 112,
-        height: 112,
-        fit: BoxFit.cover,
-        // Lightens the teal square a little; the white logo stays white
-        color: const Color(0x33FFFFFF),
-        colorBlendMode: BlendMode.screen,
-        filterQuality: FilterQuality.high,
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(30),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.16),
+          width: 1.5,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.18),
+            blurRadius: 24,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(28.5),
+        child: Image.asset(
+          'assets/images/tenaye_logo.png',
+          width: 112,
+          height: 112,
+          fit: BoxFit.cover,
+          filterQuality: FilterQuality.high,
+        ),
       ),
     );
   }

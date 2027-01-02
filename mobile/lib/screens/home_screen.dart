@@ -16,6 +16,7 @@ import '../services/auth_service.dart';
 import '../services/health_api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/app_logo.dart';
+import '../widgets/liquid_glass.dart';
 import 'notifications_screen.dart';
 import 'prescription/add_prescription_sheet.dart';
 
@@ -896,71 +897,75 @@ class _HomeScreenState extends State<HomeScreen> {
         : fullName.split(RegExp(r'\s+')).first;
 
     return Scaffold(
-      body: RefreshIndicator(
-        onRefresh: () async {
-          await Future.wait([_loadDashboard(), _loadTips()]);
-        },
-        child: SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildHeader(),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Text(
-                        'Welcome, $firstName!',
-                        style: const TextStyle(
-                          fontSize: 26,
-                          fontWeight: FontWeight.w600,
+      body: LiquidGlassBackdrop(
+        child: RefreshIndicator(
+          onRefresh: () async {
+            await Future.wait([_loadDashboard(), _loadTips()]);
+          },
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _buildHeader(),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                      20, 20, 20, 28 + MediaQuery.paddingOf(context).bottom),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Center(
+                        child: Text(
+                          'Welcome, $firstName!',
+                          style: const TextStyle(
+                            fontSize: 26,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary,
+                            letterSpacing: -0.3,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      const Center(
+                        child: Text(
+                          'How can we help you today?',
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+
+                      // Unified AI chatbot card (frosted Liquid Glass)
+                      _buildChatbotCard(),
+
+                      // Quick starter chips when chat is empty
+                      if (_chatHistory.isEmpty) ...[
+                        const SizedBox(height: 12),
+                        _buildQuickChips(),
+                      ],
+                      const SizedBox(height: 28),
+
+                      const Text(
+                        'Your Updates',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
                           color: AppColors.textPrimary,
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    const Center(
-                      child: Text(
-                        'How can we help you today?',
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-
-                    // Unified AI chatbot card (messages + input together)
-                    _buildChatbotCard(),
-
-                    // Quick starter chips when chat is empty
-                    if (_chatHistory.isEmpty) ...[
                       const SizedBox(height: 12),
-                      _buildQuickChips(),
+                      _buildUpdatesCard(),
+                      const SizedBox(height: 28),
+
+                      // Creative Health Tip Card (Liquid Glass ocean-teal)
+                      _buildTipCard(),
                     ],
-                    const SizedBox(height: 28),
-
-                    const Text(
-                      'Your Updates',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    _buildUpdatesCard(),
-                    const SizedBox(height: 28),
-
-                    // Creative Health Tip Card
-                    _buildTipCard(),
-                  ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -971,70 +976,108 @@ class _HomeScreenState extends State<HomeScreen> {
     final unread = _unreadCount;
 
     return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.accent,
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(20)),
+      decoration: BoxDecoration(
+        gradient: AppColors.brandGradient,
+        borderRadius:
+            const BorderRadius.vertical(bottom: Radius.circular(28)),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.accentDark.withValues(alpha: 0.24),
+            blurRadius: 18,
+            offset: const Offset(0, 8),
+          ),
+        ],
       ),
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 6, 12, 8),
-          child: Row(
-            children: [
-              const Text(
-                'Tenaye',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                ),
-              ),
-              const Spacer(),
-              Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  IconButton(
-                    tooltip: 'Notifications',
-                    onPressed: _openNotifications,
-                    icon: const Icon(Icons.notifications_none,
-                        size: 28, color: Colors.white),
-                  ),
-                  if (unread > 0)
-                    Positioned(
-                      right: 6,
-                      top: 6,
-                      child: IgnorePointer(
-                        child: Container(
-                          constraints:
-                              const BoxConstraints(minWidth: 18, minHeight: 18),
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: ClipRRect(
+        borderRadius:
+            const BorderRadius.vertical(bottom: Radius.circular(28)),
+        child: Stack(
+          children: [
+            const Positioned(
+              top: -40,
+              right: -24,
+              child: LiquidGlassOrb(size: 140, opacity: 0.14),
+            ),
+            const Positioned(
+              bottom: -52,
+              left: -30,
+              child: LiquidGlassOrb(size: 120, opacity: 0.10),
+            ),
+            SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 16, 14),
+                child: Row(
+                  children: [
+                    const Text(
+                      'Tenaye',
+                      style: TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                    const Spacer(),
+                    Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Container(
                           decoration: BoxDecoration(
-                            color: const Color(0xFFEF4444),
-                            borderRadius: BorderRadius.circular(9),
-                            border:
-                                Border.all(color: AppColors.accent, width: 1.5),
+                            color: Colors.white.withValues(alpha: 0.16),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.28),
+                              width: 1.1,
+                            ),
                           ),
-                          alignment: Alignment.center,
-                          child: Text(
-                            unread > 9 ? '9+' : '$unread',
-                            style: const TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
+                          child: IconButton(
+                            tooltip: 'Notifications',
+                            onPressed: _openNotifications,
+                            icon: const Icon(
+                              Icons.notifications_none_rounded,
+                              size: 24,
                               color: Colors.white,
                             ),
                           ),
                         ),
-                      ),
+                        if (unread > 0)
+                          Positioned(
+                            right: 2,
+                            top: 2,
+                            child: IgnorePointer(
+                              child: Container(
+                                constraints: const BoxConstraints(
+                                    minWidth: 18, minHeight: 18),
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 4),
+                                decoration: BoxDecoration(
+                                  color: AppColors.badgeOnline,
+                                  borderRadius: BorderRadius.circular(9),
+                                  border: Border.all(
+                                      color: Colors.white, width: 1.5),
+                                ),
+                                alignment: Alignment.center,
+                                child: Text(
+                                  unread > 9 ? '9+' : '$unread',
+                                  style: const TextStyle(
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
-                ],
+                    const SizedBox(width: 10),
+                    const AppLogo(size: 42),
+                  ],
+                ),
               ),
-              const SizedBox(width: 4),
-              const Padding(
-                padding: EdgeInsets.only(right: 8),
-                child: AppLogo(size: 40),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -1042,22 +1085,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildChatbotCard() {
     final hasChat = _chatHistory.isNotEmpty;
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.cardBackground,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(
-          color: _isRecording ? Colors.redAccent : AppColors.cardBorder,
-          width: _isRecording ? 1.5 : 1,
-        ),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x12000000),
-            blurRadius: 12,
-            offset: Offset(0, 4),
-          ),
-        ],
-      ),
+    return LiquidGlassContainer(
+      borderRadius: 24,
+      borderColor: _isRecording
+          ? Colors.redAccent
+          : Colors.white.withValues(alpha: 0.88),
+      borderWidth: _isRecording ? 1.6 : 1.3,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1441,12 +1474,8 @@ class _HomeScreenState extends State<HomeScreen> {
         .where((reminder) => reminder['is_enabled'] != false)
         .length;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.cardBackground,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.cardBorder),
-      ),
+    return LiquidGlassContainer(
+      borderRadius: 22,
       child: Column(
         children: [
           _buildUpdateRow(
@@ -1545,121 +1574,148 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildTipCard() {
     final tip = _tips[_tipIndex % _tips.length];
     return Container(
-      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [AppColors.accent, AppColors.accentDark],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
+        gradient: AppColors.brandGradient,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.22),
+          width: 1.2,
         ),
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: const [
+        boxShadow: [
           BoxShadow(
-            color: Color(0x220F766E),
-            blurRadius: 14,
-            offset: Offset(0, 6),
+            color: AppColors.accentDark.withValues(alpha: 0.26),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
           ),
         ],
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(
-                  color: const Color(0x33FFFFFF),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.auto_awesome,
-                        size: 14, color: Colors.white),
-                    const SizedBox(width: 5),
-                    Text(
-                      tip.category,
-                      style: const TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const Spacer(),
-              Text(
-                '${(_tipIndex % _tips.length) + 1} / ${_tips.length}',
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: Color(0xCCFFFFFF),
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 250),
-            child: Column(
-              key: ValueKey(_tipIndex),
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  tip.title,
-                  style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  tip.body,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    height: 1.45,
-                    color: Color(0xEBFFFFFF),
-                  ),
-                ),
-              ],
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(22),
+        child: Stack(
+          children: [
+            const Positioned(
+              top: -36,
+              right: -28,
+              child: LiquidGlassOrb(size: 130, opacity: 0.16),
             ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Text(
-                _tipsSource == 'ai'
-                    ? 'Tailored by Tenaye AI'
-                    : 'Daily care tip',
-                style: const TextStyle(
-                  fontSize: 11.5,
-                  color: Color(0xB3FFFFFF),
-                ),
+            const Positioned(
+              bottom: -48,
+              left: -26,
+              child: LiquidGlassOrb(size: 110, opacity: 0.10),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.26),
+                            width: 1,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.auto_awesome,
+                                size: 14, color: Colors.white),
+                            const SizedBox(width: 5),
+                            Text(
+                              tip.category,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Spacer(),
+                      Text(
+                        '${(_tipIndex % _tips.length) + 1} / ${_tips.length}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xCCFFFFFF),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 250),
+                    child: Column(
+                      key: ValueKey(_tipIndex),
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          tip.title,
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          tip.body,
+                          style: const TextStyle(
+                            fontSize: 14,
+                            height: 1.45,
+                            color: Color(0xEBFFFFFF),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Text(
+                        _tipsSource == 'ai'
+                            ? 'Tailored by Tenaye AI'
+                            : 'Daily care tip',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: Color(0xB3FFFFFF),
+                        ),
+                      ),
+                      const Spacer(),
+                      TextButton.icon(
+                        onPressed: () {
+                          setState(() {
+                            _tipIndex = (_tipIndex + 1) % _tips.length;
+                          });
+                        },
+                        icon: const Icon(Icons.arrow_forward, size: 16),
+                        label: const Text('Next tip'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          backgroundColor:
+                              Colors.white.withValues(alpha: 0.18),
+                          side: BorderSide(
+                            color: Colors.white.withValues(alpha: 0.28),
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 6),
+                          shape: const StadiumBorder(),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-              const Spacer(),
-              TextButton.icon(
-                onPressed: () {
-                  setState(() {
-                    _tipIndex = (_tipIndex + 1) % _tips.length;
-                  });
-                },
-                icon: const Icon(Icons.arrow_forward, size: 16),
-                label: const Text('Next tip'),
-                style: TextButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  backgroundColor: const Color(0x26FFFFFF),
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  shape: const StadiumBorder(),
-                ),
-              ),
-            ],
-          ),
-        ],
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 
 import '../services/auth_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_logo.dart';
+import '../widgets/liquid_glass.dart';
 import 'auth/login_screen.dart';
 import 'main_layout.dart';
 
@@ -86,115 +88,107 @@ class _SplashScreenState extends State<SplashScreen> {
   @override
   Widget build(BuildContext context) {
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      // White clock and battery icons on the teal background
+      // White clock and battery icons on the ocean-teal gradient
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
-        backgroundColor: AppColors.accent,
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 32),
-            // Fades in and slides up a little
-            child: TweenAnimationBuilder<double>(
-              tween: Tween<double>(begin: 0, end: 1),
-              duration: const Duration(milliseconds: 900),
-              curve: Curves.easeOut,
-              builder: (context, value, child) => Opacity(
-                opacity: value,
-                child: Transform.translate(
-                  offset: Offset(0, (1 - value) * 12),
-                  child: child,
-                ),
+        body: Container(
+          width: double.infinity,
+          height: double.infinity,
+          decoration: const BoxDecoration(
+            gradient: AppColors.brandGradient,
+          ),
+          child: Stack(
+            children: [
+              const Positioned(
+                top: -60,
+                right: -50,
+                child: LiquidGlassOrb(size: 240, opacity: 0.14),
               ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const _SplashLogo(),
-                  const SizedBox(height: 24),
-                  const Text(
-                    'ጤናዬ',
-                    style: TextStyle(
-                      fontSize: 34,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'ጤናዎን በእጅዎ ያድርጉ',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 15, color: Color(0xE6FFFFFF)),
-                  ),
-                  if (_isCheckingSession) ...[
-                    const SizedBox(height: 28),
-                    const SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: Colors.white,
+              const Positioned(
+                bottom: -80,
+                left: -60,
+                child: LiquidGlassOrb(size: 260, opacity: 0.10),
+              ),
+              const Positioned(
+                top: 190,
+                left: 36,
+                child: LiquidGlassOrb(size: 72, opacity: 0.10),
+              ),
+              Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 32),
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween<double>(begin: 0, end: 1),
+                    duration: const Duration(milliseconds: 900),
+                    curve: Curves.easeOut,
+                    builder: (context, value, child) => Opacity(
+                      opacity: value,
+                      child: Transform.translate(
+                        offset: Offset(0, (1 - value) * 12),
+                        child: child,
                       ),
                     ),
-                  ],
-                  if (_restoreError case final error?) ...[
-                    const SizedBox(height: 20),
-                    Text(
-                      error,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(color: Color(0xE6FFFFFF)),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const AppLogo(size: 118),
+                        const SizedBox(height: 24),
+                        const Text(
+                          'ጤናዬ',
+                          style: TextStyle(
+                            fontSize: 34,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'ጤናዎን በእጅዎ ያድርጉ',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 15,
+                            color: Color(0xE6FFFFFF),
+                          ),
+                        ),
+                        if (_isCheckingSession) ...[
+                          const SizedBox(height: 28),
+                          const SizedBox(
+                            width: 22,
+                            height: 22,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                        if (_restoreError case final error?) ...[
+                          const SizedBox(height: 20),
+                          Text(
+                            error,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: Color(0xE6FFFFFF)),
+                          ),
+                          const SizedBox(height: 12),
+                          TextButton(
+                            onPressed: _restoreSession,
+                            style: TextButton.styleFrom(
+                                foregroundColor: Colors.white),
+                            child: const Text('Retry'),
+                          ),
+                          TextButton(
+                            onPressed: _continueToLogin,
+                            style: TextButton.styleFrom(
+                                foregroundColor: Colors.white),
+                            child: const Text('Sign in'),
+                          ),
+                        ],
+                      ],
                     ),
-                    const SizedBox(height: 12),
-                    TextButton(
-                      onPressed: _restoreSession,
-                      style:
-                          TextButton.styleFrom(foregroundColor: Colors.white),
-                      child: const Text('Retry'),
-                    ),
-                    TextButton(
-                      onPressed: _continueToLogin,
-                      style:
-                          TextButton.styleFrom(foregroundColor: Colors.white),
-                      child: const Text('Sign in'),
-                    ),
-                  ],
-                ],
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The Tenaye logo centered cleanly on its matching navy background.
-class _SplashLogo extends StatelessWidget {
-  const _SplashLogo();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(30),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.16),
-          width: 1.5,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.18),
-            blurRadius: 24,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(28.5),
-        child: Image.asset(
-          'assets/images/tenaye_logo.png',
-          width: 112,
-          height: 112,
-          fit: BoxFit.cover,
-          filterQuality: FilterQuality.high,
         ),
       ),
     );

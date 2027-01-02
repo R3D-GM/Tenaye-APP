@@ -396,7 +396,8 @@ class _DocumentsScreenState extends State<DocumentsScreen> {
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView.separated(
-        padding: const EdgeInsets.fromLTRB(16, 0, 6, 20),
+        padding: EdgeInsets.fromLTRB(
+            16, 0, 6, 20 + MediaQuery.paddingOf(context).bottom),
         itemCount: _filtered.length,
         separatorBuilder: (_, __) => const SizedBox(height: 10),
         itemBuilder: (context, index) {

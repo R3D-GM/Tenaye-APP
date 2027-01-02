@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import '../theme/app_theme.dart';
 import 'app_logo.dart';
 
-/// The compact rounded green header with the Tenaye logo.
+/// The compact rounded brand-navy header with the Tenaye logo.
 class GreenHeader extends StatelessWidget {
   const GreenHeader({
     super.key,
@@ -24,13 +24,13 @@ class GreenHeader extends StatelessWidget {
       child: Container(
         width: double.infinity,
         decoration: const BoxDecoration(
-          color: AppColors.accent,
-          borderRadius: BorderRadius.vertical(bottom: Radius.circular(20)),
+          gradient: AppColors.brandGradient,
+          borderRadius: BorderRadius.vertical(bottom: Radius.circular(26)),
         ),
         child: SafeArea(
           bottom: false,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 16),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

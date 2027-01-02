@@ -61,7 +61,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
   Widget _buildItem(AppNotification item) {
     return Material(
-      color: item.read ? AppColors.cardBackground : const Color(0xFFF0FDFA),
+      color: item.read ? AppColors.cardBackground : AppColors.accentSoft,
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         onTap: () => setState(() => item.read = true),

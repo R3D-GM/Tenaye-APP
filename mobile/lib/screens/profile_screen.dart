@@ -614,6 +614,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               setState(() => _notificationsEnabled = value);
               await NotificationService.instance.setNotificationsEnabled(value);
               if (value) {
+                await NotificationService.instance.requestPermissions();
                 final meds = await LocalDb.instance.getMedications();
                 final reminders = await LocalDb.instance.getReminders();
                 await NotificationService.instance.syncReminders(

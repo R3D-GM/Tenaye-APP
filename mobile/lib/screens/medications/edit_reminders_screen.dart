@@ -94,18 +94,16 @@ class _EditRemindersScreenState extends State<EditRemindersScreen> {
     });
 
     try {
-      // Request browser permission before making API requests.
-      // This is important because browsers generally require a
-      // permission request to originate from a user interaction.
+      // Request notification permission directly from the Save tap so
+      // Android prompts cleanly and browsers accept the user gesture.
       final hasEnabledReminder =
           _items.any((item) => item.enabled);
 
-      bool browserPermissionGranted = true;
+      bool notificationPermissionGranted = true;
 
-      if (kIsWeb && hasEnabledReminder) {
-        browserPermissionGranted =
-            await NotificationService.instance
-                .requestBrowserPermission();
+      if (hasEnabledReminder) {
+        notificationPermissionGranted =
+            await NotificationService.instance.requestPermissions();
       }
 
       final initialById = <String, ReminderTime>{
@@ -178,15 +176,31 @@ class _EditRemindersScreenState extends State<EditRemindersScreen> {
 
       if (!mounted) return;
 
-      if (kIsWeb &&
-          hasEnabledReminder &&
-          !browserPermissionGranted) {
+      final exactAlarmsAllowed =
+          await NotificationService.instance.canScheduleExactAlarms();
+
+      if (!mounted) return;
+
+      if (hasEnabledReminder && !notificationPermissionGranted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              'Reminder saved, but browser notifications are '
-              'not enabled. Allow notifications in your browser '
-              'settings to receive reminders.',
+              kIsWeb
+                  ? 'Reminder saved, but browser notifications are '
+                      'not enabled. Allow notifications in your browser '
+                      'settings to receive reminders.'
+                  : 'Reminder saved, but notifications are turned off. '
+                      'Allow notifications for Tenaye in Settings to '
+                      'receive reminders.',
+            ),
+          ),
+        );
+      } else if (!kIsWeb && hasEnabledReminder && !exactAlarmsAllowed) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Reminder saved, but Alarms & reminders is turned off. '
+              'Enable it for Tenaye in Settings so reminders fire on time.',
             ),
           ),
         );
@@ -317,6 +331,36 @@ class _EditRemindersScreenState extends State<EditRemindersScreen> {
                       ),
               ),
             ),
+            if (!kIsWeb) ...[
+              const SizedBox(height: 8),
+              Center(
+                child: TextButton.icon(
+                  onPressed: _saving
+                      ? null
+                      : () async {
+                          final ok = await NotificationService.instance
+                              .showTestNotification();
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                ok
+                                    ? 'Test notification sent.'
+                                    : 'Notifications are disabled. Allow them '
+                                        'for Tenaye in Android Settings.',
+                              ),
+                            ),
+                          );
+                        },
+                  icon: const Icon(Icons.notifications_active_outlined,
+                      size: 18),
+                  label: const Text('Send test notification'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.accent,
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),

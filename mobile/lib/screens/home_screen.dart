@@ -520,8 +520,6 @@ class _HomeScreenState extends State<HomeScreen> {
       });
       if (replyAudioB64 != null && replyAudioB64.isNotEmpty) {
         await _playWavBytes(base64Decode(replyAudioB64));
-      } else if (answer != null && answer.isNotEmpty) {
-        await _speak(answer);
       }
     } on HealthApiException catch (error) {
       if (!mounted) return;

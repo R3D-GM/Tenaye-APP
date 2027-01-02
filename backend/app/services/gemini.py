@@ -1,5 +1,7 @@
 import base64
 import json
+import logging
+import re
 import struct
 from dataclasses import dataclass
 from typing import Any
@@ -8,7 +10,15 @@ import httpx
 
 from app.core.config import get_settings
 
+logger = logging.getLogger(__name__)
+
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta"
+_TTS_MODELS = (
+    "gemini-3.8-flash-lite-tts",
+    "gemini-3.8-flash-tts",
+    "gemini-3.1-flash-tts-preview",
+    "gemini-2.5-flash-preview-tts",
+)
 # Base64 makes a file about a third bigger, so keep inline files well under
 # the request size limit.
 _MAX_INLINE_BYTES = 14 * 1024 * 1024
@@ -69,10 +79,12 @@ Return only JSON with this shape:
   "lab_name": null,
   "sample_date": null,
   "laboratory": null,
-  "test_results": []
+  "test_results": [],
+  "conditions": []
 }}
 For medications, use: name, dosage, frequency, duration, instructions.
 For test_results, use: test_name, value, unit, reference_range, status, uncertainty.
+For conditions, include ONLY diagnoses, conditions, or clinical impressions explicitly written in the document text (for example, "Iron deficiency anemia" or "Mild Anemia" printed in a Diagnosis, Impression, Comment, or Status/Remark column). NEVER infer or diagnose a condition from bare numeric test values alone. Use [] if no condition is explicitly stated.
 
 OCR text:
 {raw_ocr_text or "(no OCR text available)"}
@@ -116,6 +128,11 @@ OCR text:
     if response.status_code == 503:
         raise GeminiUnavailableError("Gemini is temporarily unavailable")
     if response.status_code >= 400:
+        logger.warning(
+            "Gemini assistant returned HTTP %s: %s",
+            response.status_code,
+            response.text[:300],
+        )
         raise GeminiUnavailableError(f"Gemini returned HTTP {response.status_code}")
 
     try:
@@ -172,6 +189,11 @@ Confirmed record JSON:
         raise GeminiUnavailableError("Gemini request failed") from error
 
     if response.status_code >= 400:
+        logger.warning(
+            "Gemini assistant returned HTTP %s: %s",
+            response.status_code,
+            response.text[:300],
+        )
         raise GeminiUnavailableError(f"Gemini returned HTTP {response.status_code}")
 
     try:
@@ -303,6 +325,11 @@ User message:
         raise GeminiUnavailableError("Gemini request timed out") from last_error
 
     if response.status_code >= 400:
+        logger.warning(
+            "Gemini assistant returned HTTP %s: %s",
+            response.status_code,
+            response.text[:300],
+        )
         raise GeminiUnavailableError(f"Gemini returned HTTP {response.status_code}")
 
     try:
@@ -350,12 +377,18 @@ def _pcm_to_wav(pcm_bytes: bytes, sample_rate: int = 24000) -> bytes:
     return header + pcm_bytes
 
 
+def _parse_pcm_sample_rate(mime_type: str | None) -> int:
+    if not mime_type:
+        return 24000
+    match = re.search(r"rate=(\d+)", mime_type, flags=re.IGNORECASE)
+    return int(match.group(1)) if match else 24000
+
+
 def synthesize_speech_wav(text: str) -> bytes:
     settings = get_settings()
     if settings.gemini_api_key is None:
         raise GeminiUnavailableError("GEMINI_API_KEY is not configured")
 
-    url = f"{GEMINI_API_BASE}/models/gemini-2.5-flash-preview-tts:generateContent"
     headers = {
         "Accept": "application/json",
         "Content-Type": "application/json",
@@ -373,25 +406,46 @@ def synthesize_speech_wav(text: str) -> bytes:
         },
     }
 
-    try:
-        with httpx.Client(timeout=30.0) as client:
-            response = client.post(url, headers=headers, json=payload)
-    except httpx.TimeoutException as error:
-        raise GeminiUnavailableError("Gemini TTS timed out") from error
-    except httpx.HTTPError as error:
-        raise GeminiUnavailableError("Gemini TTS failed") from error
+    last_error = "No TTS model succeeded"
+    for model_name in _TTS_MODELS:
+        url = f"{GEMINI_API_BASE}/models/{model_name}:generateContent"
+        try:
+            with httpx.Client(timeout=30.0) as client:
+                response = client.post(url, headers=headers, json=payload)
+        except httpx.TimeoutException:
+            last_error = f"{model_name} timed out"
+            logger.warning("Gemini TTS %s timed out", model_name)
+            continue
+        except httpx.HTTPError:
+            last_error = f"{model_name} request failed"
+            logger.warning("Gemini TTS %s request failed", model_name)
+            continue
 
-    if response.status_code >= 400:
-        raise GeminiUnavailableError(f"Gemini TTS returned HTTP {response.status_code}")
+        if response.status_code >= 400:
+            last_error = f"{model_name} returned HTTP {response.status_code}"
+            logger.warning(
+                "Gemini TTS %s returned HTTP %s: %s",
+                model_name,
+                response.status_code,
+                response.text[:250],
+            )
+            continue
 
-    try:
-        body = response.json()
-        inline = body["candidates"][0]["content"]["parts"][0]["inlineData"]
-        pcm_bytes = base64.b64decode(inline["data"])
-    except (KeyError, IndexError, TypeError, ValueError) as error:
-        raise GeminiUnavailableError("Gemini TTS returned invalid audio") from error
+        try:
+            body = response.json()
+            inline = body["candidates"][0]["content"]["parts"][0]["inlineData"]
+            audio_bytes = base64.b64decode(inline["data"])
+            mime_type = str(inline.get("mimeType") or "").lower()
+        except (KeyError, IndexError, TypeError, ValueError):
+            last_error = f"{model_name} returned invalid audio"
+            logger.warning("Gemini TTS %s returned invalid audio payload", model_name)
+            continue
 
-    return _pcm_to_wav(pcm_bytes, sample_rate=24000)
+        if "wav" in mime_type or audio_bytes.startswith(b"RIFF"):
+            return audio_bytes
+        return _pcm_to_wav(audio_bytes, sample_rate=_parse_pcm_sample_rate(mime_type))
+
+    raise GeminiUnavailableError(f"Gemini TTS unavailable: {last_error}")
 
 
 def generate_health_tips(

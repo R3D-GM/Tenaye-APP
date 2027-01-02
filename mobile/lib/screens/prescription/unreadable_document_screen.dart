@@ -39,7 +39,7 @@ class UnreadableDocumentScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  'Make sure the photo is clear, well lit, and shows the whole prescription, then try again.',
+                  'Make sure the photo is clear, well lit, and shows the whole prescription or lab result, then try again.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 14,

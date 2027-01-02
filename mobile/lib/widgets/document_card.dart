@@ -51,8 +51,10 @@ class DocumentCard extends StatelessWidget {
                     color: AppColors.iconBubble,
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  child: const Icon(
-                    Icons.description_outlined,
+                  child: Icon(
+                    record.isLabReport
+                        ? Icons.science_outlined
+                        : Icons.description_outlined,
                     size: 22,
                     color: AppColors.accent,
                   ),

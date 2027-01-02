@@ -45,6 +45,14 @@ def _chunk_text_for_record(record: ExtractedRecord) -> str:
                 f"status {result.get('status')})"
             )
 
+    conditions = data.get("conditions", []) or []
+    if isinstance(conditions, list):
+        clean_conditions = [
+            c.strip() for c in conditions if isinstance(c, str) and c.strip()
+        ]
+        if clean_conditions:
+            lines.append(f"Stated conditions: {', '.join(clean_conditions)}")
+
     return "\n".join(lines)
 
 

@@ -10,7 +10,7 @@ import '../../theme/app_theme.dart';
 import '../../widgets/document_card.dart';
 import '../../widgets/app_bar_logo.dart';
 
-/// A confirmed prescription: its details plus a plain-language
+/// A confirmed prescription or lab report: its details plus a plain-language
 /// "What this means" box that fetches English or Amharic explanations
 /// from the backend.
 class ConfirmedRecordScreen extends StatefulWidget {
@@ -86,6 +86,20 @@ class _ConfirmedRecordScreenState extends State<ConfirmedRecordScreen> {
     final medList = confirmedJson?['medications'] is List
         ? confirmedJson!['medications'] as List
         : const [];
+    final rawLabTests = confirmedJson?['test_results'];
+    final testResults = rawLabTests is List
+        ? rawLabTests
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList()
+        : record.testResults;
+    final rawConditions = confirmedJson?['conditions'];
+    final conditions = rawConditions is List
+        ? rawConditions
+            .map((e) => e?.toString().trim() ?? '')
+            .where((e) => e.isNotEmpty)
+            .toList()
+        : record.conditions;
 
     return Scaffold(
       appBar: AppBar(
@@ -152,69 +166,209 @@ class _ConfirmedRecordScreenState extends State<ConfirmedRecordScreen> {
                 border: Border.all(color: AppColors.cardBorder),
               ),
               child: Column(
-                children: [
-                  _detailRow(
-                    'Frequency',
-                    Text(
-                      record.frequency.isEmpty ? '—' : record.frequency,
-                      style: _valueStyle,
-                    ),
-                  ),
-                  const Divider(height: 1, color: AppColors.cardBorder),
-                  _detailRow(
-                    'Duration',
-                    Text(
-                      record.duration.isEmpty ? '—' : record.duration,
-                      style: _valueStyle,
-                    ),
-                  ),
-                  if (record.instructions.isNotEmpty) ...[
-                    const Divider(height: 1, color: AppColors.cardBorder),
-                    _detailRow(
-                      'Instructions',
-                      Text(record.instructions, style: _valueStyle),
-                    ),
-                  ],
-                  if (medList.length > 1) ...[
-                    const Divider(height: 1, color: AppColors.cardBorder),
-                    _detailRow(
-                      'Medications',
-                      Text('${medList.length} confirmed', style: _valueStyle),
-                    ),
-                  ],
-                  const Divider(height: 1, color: AppColors.cardBorder),
-                  _detailRow(
-                    'Source',
-                    record.documentId != null
-                        ? InkWell(
-                            onTap: () => Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => _SourceDocumentScreen(
-                                  documentId: record.documentId!,
-                                  filename: record.originalFilename ??
-                                      'Original document',
-                                  api: _api,
-                                ),
-                              ),
+                children: record.isLabReport
+                    ? [
+                        _detailRow(
+                          'Type',
+                          const Text('Lab report', style: _valueStyle),
+                        ),
+                        if (record.labName.isNotEmpty ||
+                            record.facility.isNotEmpty) ...[
+                          const Divider(height: 1, color: AppColors.cardBorder),
+                          _detailRow(
+                            'Laboratory',
+                            Text(
+                              record.labName.isNotEmpty
+                                  ? record.labName
+                                  : record.facility,
+                              style: _valueStyle,
                             ),
-                            child: Text(
-                              record.originalFilename ?? 'View document',
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.accent,
-                              ),
-                            ),
-                          )
-                        : Text(
-                            record.originalFilename ?? 'Uploaded prescription',
+                          ),
+                        ],
+                        if (record.sampleDate.isNotEmpty) ...[
+                          const Divider(height: 1, color: AppColors.cardBorder),
+                          _detailRow(
+                            'Sample date',
+                            Text(record.sampleDate, style: _valueStyle),
+                          ),
+                        ],
+                        const Divider(height: 1, color: AppColors.cardBorder),
+                        _detailRow(
+                          'Tests',
+                          Text(
+                            testResults.length == 1
+                                ? '1 test result'
+                                : '${testResults.length} test results',
                             style: _valueStyle,
                           ),
-                  ),
-                ],
+                        ),
+                        const Divider(height: 1, color: AppColors.cardBorder),
+                        _detailRow(
+                          'Source',
+                          record.documentId != null
+                              ? InkWell(
+                                  onTap: () => Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => _SourceDocumentScreen(
+                                        documentId: record.documentId!,
+                                        filename: record.originalFilename ??
+                                            'Original document',
+                                        api: _api,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    record.originalFilename ?? 'View document',
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.accent,
+                                    ),
+                                  ),
+                                )
+                              : Text(
+                                  record.originalFilename ??
+                                      'Uploaded lab report',
+                                  style: _valueStyle,
+                                ),
+                        ),
+                      ]
+                    : [
+                        _detailRow(
+                          'Frequency',
+                          Text(
+                            record.frequency.isEmpty ? '—' : record.frequency,
+                            style: _valueStyle,
+                          ),
+                        ),
+                        const Divider(height: 1, color: AppColors.cardBorder),
+                        _detailRow(
+                          'Duration',
+                          Text(
+                            record.duration.isEmpty ? '—' : record.duration,
+                            style: _valueStyle,
+                          ),
+                        ),
+                        if (record.instructions.isNotEmpty) ...[
+                          const Divider(height: 1, color: AppColors.cardBorder),
+                          _detailRow(
+                            'Instructions',
+                            Text(record.instructions, style: _valueStyle),
+                          ),
+                        ],
+                        if (medList.length > 1) ...[
+                          const Divider(height: 1, color: AppColors.cardBorder),
+                          _detailRow(
+                            'Medications',
+                            Text('${medList.length} confirmed',
+                                style: _valueStyle),
+                          ),
+                        ],
+                        const Divider(height: 1, color: AppColors.cardBorder),
+                        _detailRow(
+                          'Source',
+                          record.documentId != null
+                              ? InkWell(
+                                  onTap: () => Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => _SourceDocumentScreen(
+                                        documentId: record.documentId!,
+                                        filename: record.originalFilename ??
+                                            'Original document',
+                                        api: _api,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    record.originalFilename ?? 'View document',
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.accent,
+                                    ),
+                                  ),
+                                )
+                              : Text(
+                                  record.originalFilename ??
+                                      'Uploaded prescription',
+                                  style: _valueStyle,
+                                ),
+                        ),
+                      ],
               ),
             ),
+            if (record.isLabReport) ...[
+              const SizedBox(height: 22),
+              const Text(
+                'TEST RESULTS',
+                style: TextStyle(
+                  fontSize: 12,
+                  letterSpacing: 0.8,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              if (testResults.isEmpty)
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: AppColors.cardBackground,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: AppColors.cardBorder),
+                  ),
+                  child: const Text(
+                    'No test result rows were saved for this report.',
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                )
+              else
+                for (final test in testResults) _buildTestResultCard(test),
+            ],
+            if (conditions.isNotEmpty) ...[
+              const SizedBox(height: 18),
+              const Text(
+                'CONFIRMED CONDITIONS',
+                style: TextStyle(
+                  fontSize: 12,
+                  letterSpacing: 0.8,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final condition in conditions)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.accentSoft,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        condition,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.accentDark,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
             const SizedBox(height: 24),
 
             // "What this means" + EN / AM switch
@@ -312,6 +466,94 @@ class _ConfirmedRecordScreenState extends State<ConfirmedRecordScreen> {
     color: AppColors.textPrimary,
   );
 
+  Widget _buildTestResultCard(Map<String, dynamic> test) {
+    final name = test['test_name']?.toString().trim() ?? 'Test';
+    final value = test['value']?.toString().trim() ?? '';
+    final unit = test['unit']?.toString().trim() ?? '';
+    final range = test['reference_range']?.toString().trim() ?? '';
+    final status = test['status']?.toString().trim() ?? '';
+    final uncertainty = test['uncertainty']?.toString().trim() ?? '';
+    final displayValue = [value, unit].where((p) => p.isNotEmpty).join(' ');
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.cardBackground,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.cardBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text(
+                  name,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+              ),
+              if (status.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppColors.warningBackground,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    status,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.warningText,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            displayValue.isEmpty ? '—' : displayValue,
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: AppColors.accentDark,
+            ),
+          ),
+          if (range.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Reference range: $range',
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ],
+          if (uncertainty.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Note: $uncertainty',
+              style: const TextStyle(
+                fontSize: 12,
+                color: AppColors.textMuted,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _detailRow(String label, Widget value) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 12),
@@ -394,6 +636,30 @@ class _SourceDocumentScreenState extends State<_SourceDocumentScreen> {
               if (!snapshot.hasData) {
                 return const Center(
                   child: CircularProgressIndicator(color: AppColors.accent),
+                );
+              }
+              if (widget.filename.toLowerCase().endsWith('.pdf')) {
+                return const Center(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.picture_as_pdf_outlined,
+                          size: 48,
+                          color: AppColors.textMuted,
+                        ),
+                        SizedBox(height: 12),
+                        Text(
+                          'PDF preview is not available in-app yet. '
+                          'Use the share button to export the summary PDF.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: AppColors.textSecondary),
+                        ),
+                      ],
+                    ),
+                  ),
                 );
               }
               return Center(
